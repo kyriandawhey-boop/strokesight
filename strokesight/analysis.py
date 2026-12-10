@@ -1,0 +1,405 @@
+"""Stroke segmentation, kinematics, force-curve estimation and typical stroke.
+
+Phase definitions (all from handle motion along the rail):
+  * Catch  = handle closest to the flywheel (local max of handle x).
+  * Finish = handle furthest from the flywheel (local min of handle x).
+  * Drive  = catch -> finish.  Recovery = finish -> next catch.
+
+Force curve: see forcefit.py. It is fitted once, to the typical (averaged)
+drive, with an erg physics model, because double-differentiating noisy video
+positions per frame does not give a usable force signal.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+import numpy as np
+from scipy.signal import find_peaks, savgol_filter
+
+from .forcefit import fit_typical_drive
+from .geometry import Body
+from .reference import DEFAULT_DRAG_FACTOR, IDEAL
+
+N_NORM = 101  # samples in a normalised drive / stroke
+
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+def _angle_deg(a: np.ndarray, b: np.ndarray, c: np.ndarray) -> np.ndarray:
+    """Included angle at b (degrees) for (T,2) arrays."""
+    v1 = a - b
+    v2 = c - b
+    cos = np.sum(v1 * v2, axis=1) / (np.linalg.norm(v1, axis=1) * np.linalg.norm(v2, axis=1) + 1e-9)
+    return np.degrees(np.arccos(np.clip(cos, -1, 1)))
+
+
+def _from_vertical_deg(top: np.ndarray, bottom: np.ndarray) -> np.ndarray:
+    """Signed angle of bottom->top from vertical, + toward the feet (+x)."""
+    v = top - bottom
+    return np.degrees(np.arctan2(v[:, 0], v[:, 1]))
+
+
+def _deriv(x: np.ndarray, fps: float, order: int = 1) -> np.ndarray:
+    """Savitzky-Golay derivative over a ~0.2 s window."""
+    n = len(x)
+    win = max(5, int(round(fps * 0.2)) | 1)
+    if win > n:
+        win = n if n % 2 == 1 else n - 1
+    if win < 5:
+        g = np.gradient(x, 1 / fps)
+        return g if order == 1 else np.gradient(g, 1 / fps)
+    return savgol_filter(x, win, 3, deriv=order, delta=1.0 / fps)
+
+
+def _resample(y: np.ndarray, n: int = N_NORM) -> np.ndarray:
+    if len(y) < 2:
+        return np.full(n, np.nan)
+    return np.interp(np.linspace(0, len(y) - 1, n), np.arange(len(y)), y)
+
+
+def _first_cross(y: np.ndarray, level: float, below: bool = True) -> int | None:
+    idx = np.where(y < level)[0] if below else np.where(y > level)[0]
+    return int(idx[0]) if len(idx) else None
+
+
+def _cv(x) -> float | None:
+    x = np.asarray([v for v in x if v is not None and np.isfinite(v)], dtype=float)
+    if len(x) < 3 or abs(np.mean(x)) < 1e-9:
+        return None
+    return float(100 * np.std(x, ddof=1) / abs(np.mean(x)))
+
+
+def _r(x, nd=2):
+    if x is None:
+        return None
+    try:
+        if not np.isfinite(x):
+            return None
+    except TypeError:
+        return x
+    return round(float(x), nd)
+
+
+# ---------------------------------------------------------------------------
+# Per-frame signals
+# ---------------------------------------------------------------------------
+@dataclass
+class Signals:
+    t: np.ndarray
+    handle_x: np.ndarray
+    handle_v: np.ndarray       # + toward feet; drive is negative
+    handle_a: np.ndarray
+    seat_x: np.ndarray
+    shoulder_x: np.ndarray
+    trunk_deg: np.ndarray
+    knee_deg: np.ndarray
+    hip_deg: np.ndarray
+    elbow_deg: np.ndarray
+    shin_deg: np.ndarray
+    legs_v: np.ndarray         # seat velocity
+    trunk_v: np.ndarray        # shoulder relative to hip
+    arms_v: np.ndarray         # handle relative to shoulder
+
+
+def compute_signals(body: Body) -> Signals:
+    J = body.joints
+    fps = body.fps
+    handle = J["wrist"]
+    hx = handle[:, 0]
+    hv = _deriv(hx, fps, 1)
+    ha = _deriv(hx, fps, 2)
+    seat = J["hip"][:, 0]
+    sh = J["shoulder"][:, 0]
+    trunk = _from_vertical_deg(J["shoulder"], J["hip"])
+    knee = _angle_deg(J["hip"], J["knee"], J["ankle"])
+    hipang = _angle_deg(J["shoulder"], J["hip"], J["knee"])
+    elbow = _angle_deg(J["shoulder"], J["elbow"], J["wrist"])
+    shin = _from_vertical_deg(J["knee"], J["ankle"])  # + = knee toward flywheel... flip below
+    # For shins, positive should mean knees *behind* the ankles (toward the
+    # seat). The knee leaning past the ankle toward the flywheel is negative.
+    shin = -shin
+
+    legs_v = _deriv(seat, fps)
+    trunk_v = _deriv(sh - seat, fps)
+    arms_v = _deriv(hx - sh, fps)
+    return Signals(
+        t=body.t, handle_x=hx, handle_v=hv, handle_a=ha, seat_x=seat, shoulder_x=sh,
+        trunk_deg=trunk, knee_deg=knee, hip_deg=hipang, elbow_deg=elbow, shin_deg=shin,
+        legs_v=legs_v, trunk_v=trunk_v, arms_v=arms_v,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Segmentation
+# ---------------------------------------------------------------------------
+def estimate_period(x: np.ndarray, fps: float) -> float | None:
+    """Stroke period (s) from autocorrelation, searched over 16-60 spm."""
+    x = x - np.mean(x)
+    if len(x) < fps * 2.5 or np.std(x) < 1e-6:
+        return None
+    ac = np.correlate(x, x, mode="full")[len(x) - 1:]
+    ac /= ac[0]
+    lo, hi = int(fps * 1.0), int(min(len(ac) - 1, fps * 3.75))
+    if hi <= lo + 2:
+        return None
+    seg = ac[lo:hi]
+    peaks, _ = find_peaks(seg)
+    if not len(peaks):
+        return None
+    best = peaks[np.argmax(seg[peaks])]
+    if seg[best] < 0.2:
+        return None
+    return (lo + best) / fps
+
+
+@dataclass
+class Stroke:
+    index: int
+    catch: int
+    finish: int
+    next_catch: int
+    metrics: dict = field(default_factory=dict)
+    curves: dict = field(default_factory=dict)
+    outlier: bool = False
+
+
+def segment_strokes(sig: Signals, fps: float) -> list[Stroke]:
+    """Find catch / finish frames.
+
+    The seat (hip) track is the most stable signal a pose model gives on an
+    erg, so stroke cycles are found on the seat first (front stop = catch
+    region). Catch and finish are then refined on the handle: the catch is
+    the handle's most forward point near the seat's front stop, the finish
+    is the handle's rearmost point between catches.
+    """
+    hx, seat = sig.handle_x, sig.seat_x
+    period = estimate_period(seat, fps) or estimate_period(hx, fps)
+    dist = int(fps * (0.6 * period if period else 1.0))
+    srng = float(np.percentile(seat, 95) - np.percentile(seat, 5))
+    seat_catch, _ = find_peaks(seat, distance=dist, prominence=max(0.3 * srng, 0.05))
+    if len(seat_catch) < 2:  # fall back to the handle alone
+        hrng = float(np.percentile(hx, 95) - np.percentile(hx, 5))
+        seat_catch, _ = find_peaks(hx, distance=dist, prominence=max(0.25 * hrng, 0.08))
+    win = int(0.18 * (period or 2.0) * fps)
+    catches = []
+    for c0 in seat_catch:
+        lo, hi = max(0, c0 - win), min(len(hx), c0 + win + 1)
+        catches.append(lo + int(np.argmax(hx[lo:hi])))
+    catches = np.unique(catches)
+    strokes: list[Stroke] = []
+    for i in range(len(catches) - 1):
+        c, nc = int(catches[i]), int(catches[i + 1])
+        if nc - c < 4:
+            continue
+        f = c + int(np.argmin(hx[c:nc + 1]))
+        drive = (f - c) / fps
+        rec = (nc - f) / fps
+        if not (0.4 <= drive <= 2.0 and 0.3 <= rec <= 4.5):
+            continue
+        if hx[c] - hx[f] < 0.4:  # not a real stroke (handle barely moved)
+            continue
+        strokes.append(Stroke(index=len(strokes), catch=c, finish=f, next_catch=nc))
+    return strokes
+
+
+# ---------------------------------------------------------------------------
+# Per-stroke metrics
+# ---------------------------------------------------------------------------
+def stroke_metrics(st: Stroke, sig: Signals, fps: float) -> None:
+    c, f, nc = st.catch, st.finish, st.next_catch
+    d = slice(c, f + 1)
+    drive_t = (f - c) / fps
+    rec_t = (nc - f) / fps
+    period = (nc - c) / fps
+    seat_c, seat_f = sig.seat_x[c], sig.seat_x[f]
+    slide = seat_c - seat_f
+    handle_len = sig.handle_x[c] - sig.handle_x[f]
+
+    # Decomposition of handle travel: legs + trunk + arms (exact identity).
+    legs = slide
+    trunk = (sig.shoulder_x[c] - sig.seat_x[c]) - (sig.shoulder_x[f] - sig.seat_x[f])
+    arms = (sig.handle_x[c] - sig.shoulder_x[c]) - (sig.handle_x[f] - sig.shoulder_x[f])
+    tot = legs + trunk + arms if abs(legs + trunk + arms) > 1e-6 else np.nan
+
+    # Segment velocity peaks (drive pulls toward -x, so look at minima).
+    def peak_pct(v):
+        seg = -v[d]
+        return 100.0 * int(np.argmax(seg)) / max(1, len(seg) - 1)
+
+    # Elbow break relative to leg drive.
+    el = sig.elbow_deg[d]
+    seat_prog = (seat_c - sig.seat_x[d]) / slide if slide > 1e-3 else np.zeros(len(el))
+    brk = _first_cross(el, 160.0, below=True)
+    if el[0] < 160:  # already bent at the catch: measure first further 15 degree drop
+        brk = _first_cross(el, el[0] - 15.0, below=True)
+    arm_break_seat = 100.0 * float(seat_prog[brk]) if brk is not None else 100.0
+
+    # Shooting the slide over the first 30% of the drive.
+    k30 = c + max(1, int(round(0.3 * (f - c))))
+    seat_mv = seat_c - sig.seat_x[k30]
+    sh_mv = sig.shoulder_x[c] - sig.shoulder_x[k30]
+    shoot = 100.0 * (seat_mv - sh_mv) / slide if slide > 1e-3 else np.nan
+
+    # Catch slip: time from the catch until the handle reaches 75% of its
+    # peak drive speed. Quick = the rower picks up the load straight away
+    # (the video analogue of RowingInMotion's catch duration / catch slope).
+    vdrive = -sig.handle_v[d]
+    i75 = _first_cross(vdrive, 0.75 * float(vdrive.max()), below=False)
+    catch_slip_ms = 1000.0 * i75 / fps if i75 is not None else np.nan
+
+    st.metrics = {
+        "stroke_rate": 60.0 / period,
+        "drive_time": drive_t,
+        "recovery_time": rec_t,
+        "ratio": rec_t / drive_t if drive_t > 0 else np.nan,
+        "drive_pct": 100 * drive_t / period,
+        "stroke_length": handle_len,
+        "slide_length": slide,
+        "catch_trunk_deg": float(sig.trunk_deg[c]),
+        "finish_trunk_deg": float(sig.trunk_deg[f]),
+        "trunk_swing_deg": float(sig.trunk_deg[c] - sig.trunk_deg[f]),
+        "catch_shin_deg": float(sig.shin_deg[c]),
+        "catch_knee_deg": float(sig.knee_deg[c]),
+        "finish_knee_deg": float(sig.knee_deg[f]),
+        "finish_elbow_deg": float(np.min(sig.elbow_deg[max(c, f - int(0.15 * fps)): min(len(sig.t), f + int(0.15 * fps)) + 1])),
+        "legs_share_pct": 100 * legs / tot if np.isfinite(tot) else np.nan,
+        "trunk_share_pct": 100 * trunk / tot if np.isfinite(tot) else np.nan,
+        "arms_share_pct": 100 * arms / tot if np.isfinite(tot) else np.nan,
+        "legs_peak_pct": peak_pct(sig.legs_v),
+        "trunk_peak_pct": peak_pct(sig.trunk_v),
+        "arms_peak_pct": peak_pct(sig.arms_v),
+        "arm_break_seat_pct": arm_break_seat,
+        "shoot_slide_pct": shoot,
+        "peak_handle_speed": float(np.max(-sig.handle_v[d])),
+        "catch_slip_ms": catch_slip_ms,
+    }
+    st.curves.update({
+        "legs_v": _resample(-sig.legs_v[d]),
+        "trunk_v": _resample(-sig.trunk_v[d]),
+        "arms_v": _resample(-sig.arms_v[d]),
+        "handle_v": _resample(-sig.handle_v[d]),
+        "trunk_cycle": _resample(sig.trunk_deg[c:nc + 1]),
+        "handle_cycle": _resample(sig.handle_x[c:nc + 1]),
+        "seat_cycle": _resample(sig.seat_x[c:nc + 1]),
+        "handle_disp": sig.handle_x[c] - sig.handle_x[d],   # raw, per frame
+    })
+
+
+def recovery_sequence(st: Stroke, body: Body, sig: Signals) -> None:
+    """Seat travel already used when the hands pass back over the knees."""
+    f, nc, c = st.finish, st.next_catch, st.catch
+    knee_x = body.joints["knee"][:, 0]
+    hx = sig.handle_x
+    slide = st.metrics.get("slide_length") or 0
+    idx = None
+    for i in range(f, nc + 1):
+        if hx[i] >= knee_x[i]:
+            idx = i
+            break
+    if idx is None or slide < 1e-3:
+        st.metrics["hands_clear_knees_seat_pct"] = np.nan
+        return
+    seat_f = sig.seat_x[f]
+    st.metrics["hands_clear_knees_seat_pct"] = float(100 * (sig.seat_x[idx] - seat_f) / slide)
+
+
+# ---------------------------------------------------------------------------
+# Typical stroke (RowingInMotion-style statistical average)
+# ---------------------------------------------------------------------------
+def flag_outliers(strokes: list[Stroke]) -> None:
+    """Reject strokes whose rate, length or curve shape is far from the rest."""
+    if len(strokes) < 4:
+        return
+    keys = ["stroke_rate", "stroke_length", "drive_time"]
+    for k in keys:
+        v = np.array([s.metrics.get(k, np.nan) for s in strokes], dtype=float)
+        med = np.nanmedian(v)
+        mad = np.nanmedian(np.abs(v - med)) * 1.4826 + 1e-9
+        for s, x in zip(strokes, v):
+            if not np.isfinite(x) or abs(x - med) / mad > 3.5:
+                s.outlier = True
+    curves = np.array([s.curves["handle_v"] for s in strokes])
+    if np.isfinite(curves).all():
+        med_curve = np.median(curves, axis=0)
+        for s, cv in zip(strokes, curves):
+            if np.corrcoef(cv, med_curve)[0, 1] < 0.9:
+                s.outlier = True
+    # Never throw away the majority.
+    if sum(s.outlier for s in strokes) > len(strokes) / 2:
+        for s in strokes:
+            s.outlier = False
+
+
+def typical_stroke(strokes: list[Stroke], fps: float, drag_factor: float = DEFAULT_DRAG_FACTOR) -> dict:
+    use = [s for s in strokes if not s.outlier] or strokes
+    out: dict = {"n_strokes": len(use), "n_rejected": len(strokes) - len(use)}
+    for key in ("legs_v", "trunk_v", "arms_v", "handle_v", "trunk_cycle", "handle_cycle", "seat_cycle"):
+        arr = np.array([s.curves[key] for s in use if key in s.curves])
+        if not len(arr) or not np.isfinite(arr).all():
+            continue
+        out[key] = {
+            "mean": np.round(np.mean(arr, axis=0), 4).tolist(),
+            "sd": np.round(np.std(arr, axis=0), 4).tolist(),
+        }
+    metrics: dict = {}
+    for k in use[0].metrics:
+        v = np.array([s.metrics.get(k, np.nan) for s in use], dtype=float)
+        v = v[np.isfinite(v)]
+        if len(v):
+            metrics[k] = float(np.median(v))
+    metrics["cv_stroke_length"] = _cv([s.metrics.get("stroke_length") for s in use])
+    metrics["cv_drive_time"] = _cv([s.metrics.get("drive_time") for s in use])
+    metrics["cv_handle_speed"] = _cv([s.metrics.get("peak_handle_speed") for s in use])
+
+    # ---- Force curve: fit the erg model to the averaged drive ----------
+    T = float(np.mean([s.metrics["drive_time"] for s in use]))
+    n = int(round(T * fps)) + 1
+    disp = np.array([
+        np.interp(np.linspace(0, 1, n), np.linspace(0, 1, len(s.curves["handle_disp"])), s.curves["handle_disp"])
+        for s in use
+    ])
+    fit = fit_typical_drive(np.mean(disp, axis=0), fps, drag_factor) if n >= 8 else None
+    if fit is not None:
+        curve = fit["force_pos"]
+        # Stroke-to-stroke spread: scale the curve by each stroke's own
+        # peak handle speed squared (drag force ~ v^2) for an honest band.
+        spd = np.array([s.metrics["peak_handle_speed"] for s in use])
+        rel = (spd / spd.mean()) ** 2
+        band = np.std(rel) * curve
+        template = IDEAL.force_template(N_NORM)
+        norm = curve / curve.max()
+        period = 60.0 / metrics["stroke_rate"]
+        power = fit["work_j"] / period
+        out["force"] = {
+            "curve": np.round(curve, 1).tolist(),
+            "sd": np.round(band, 1).tolist(),
+            "ideal": np.round(template * curve.max(), 1).tolist(),
+            "fit_rms_mm": round(fit["fit_rms_mm"], 2),
+            "quality": fit["quality"],
+            "take_up_pct": round(fit["take_up_pct"], 1),
+        }
+        metrics.update({
+            "peak_force": fit["peak_force"],
+            "peak_position_pct": 100.0 * float(np.argmax(norm)) / (N_NORM - 1),
+            "force_ratio_pct": 100.0 * float(np.mean(norm)),
+            "curve_similarity": 100.0 * float(np.corrcoef(norm, template)[0, 1]),
+            "work_j": fit["work_j"],
+            "power_w": power,
+            "pace_500m_s": 500.0 * (2.8 / power) ** (1 / 3) if power > 1 else None,
+            "catch_flywheel_rpm": fit["catch_flywheel_rpm"],
+            "take_up_pct": fit["take_up_pct"],
+        })
+    out["metrics"] = metrics
+    return out
+
+
+def analyze_body(body: Body, drag_factor: float = DEFAULT_DRAG_FACTOR):
+    sig = compute_signals(body)
+    strokes = segment_strokes(sig, body.fps)
+    for st in strokes:
+        stroke_metrics(st, sig, body.fps)
+        recovery_sequence(st, body, sig)
+    flag_outliers(strokes)
+    typ = typical_stroke(strokes, body.fps, drag_factor) if strokes else None
+    return sig, strokes, typ

@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>StrokeSight · AI rowing stroke analysis</title>
+  <meta name="description" content="Upload a side-view video of your erg session. StrokeSight tracks your body, splits every stroke into phases, estimates your force curve and scores it against the ideal stroke.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230b1f3a'/%3E%3Cpath d='M5 22 C10 22 11 9 16 9 S23 20 27 22' stroke='%2333b5ff' stroke-width='3' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="nav">
+  <div class="wrap nav-inner">
+    <a class="brand" href="#top" aria-label="StrokeSight home">
+      <svg viewBox="0 0 32 32" width="28" height="28" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#0b1f3a"/><path d="M5 22 C10 22 11 9 16 9 S23 20 27 22" stroke="#33b5ff" stroke-width="3" fill="none" stroke-linecap="round"/></svg>
+      <span>Stroke<strong>Sight</strong></span>
+    </a>
+    <nav class="nav-links">
+      <a href="#how">How it works</a>
+      <a href="#analyze">Analyze</a>
+      <a href="#science">The ideal stroke</a>
+      <a class="btn btn-sm btn-primary" href="#analyze">Upload a video</a>
+    </nav>
+  </div>
+</header>
+
+<main id="top">
+  <!-- HERO -->
+  <section class="hero">
+    <div class="wrap hero-grid">
+      <div>
+        <p class="eyebrow">Computer vision for indoor rowing</p>
+        <h1>See every stroke.<br>Fix what matters.</h1>
+        <p class="lede">Film yourself from the side on the erg. StrokeSight tracks 33 body points, splits every stroke into catch, drive, finish and recovery, estimates your force curve with an erg physics model, and scores it against the ideal stroke from rowing biomechanics research.</p>
+        <div class="hero-cta">
+          <a class="btn btn-primary" href="#analyze">Analyze my stroke</a>
+          <button class="btn btn-ghost" data-demo="good">Try the demo</button>
+        </div>
+        <ul class="hero-points">
+          <li><span class="dot"></span>Phase timing &amp; ratio</li>
+          <li><span class="dot"></span>Legs → back → arms sequencing</li>
+          <li><span class="dot"></span>Body angles at catch &amp; finish</li>
+          <li><span class="dot"></span>Coaching cues &amp; drills</li>
+        </ul>
+      </div>
+      <div class="hero-card" aria-hidden="true">
+        <div class="hero-card-head">
+          <span>Typical stroke</span><span class="pill pill-good">Score 92</span>
+        </div>
+        <svg viewBox="0 0 400 210" class="hero-svg">
+          <defs>
+            <linearGradient id="hg" x1="0" x2="0" y1="0" y2="1">
+              <stop offset="0" stop-color="#33b5ff" stop-opacity=".35"/>
+              <stop offset="1" stop-color="#33b5ff" stop-opacity="0"/>
+            </linearGradient>
+          </defs>
+          <g stroke="rgba(255,255,255,.08)"><line x1="30" x2="390" y1="40" y2="40"/><line x1="30" x2="390" y1="95" y2="95"/><line x1="30" x2="390" y1="150" y2="150"/></g>
+          <path d="M30 180 C70 178 90 40 160 38 S300 120 390 180" fill="none" stroke="rgba(255,255,255,.55)" stroke-width="2" stroke-dasharray="6 6"/>
+          <path d="M30 180 C75 178 95 55 165 48 S300 110 390 180 L390 180 L30 180Z" fill="url(#hg)"/>
+          <path d="M30 180 C75 178 95 55 165 48 S300 110 390 180" fill="none" stroke="#33b5ff" stroke-width="3"/>
+          <text x="30" y="202" fill="rgba(255,255,255,.6)" font-size="11">Catch</text>
+          <text x="352" y="202" fill="rgba(255,255,255,.6)" font-size="11">Finish</text>
+          <text x="248" y="58" fill="rgba(255,255,255,.75)" font-size="11">- - ideal</text>
+          <text x="248" y="74" fill="#33b5ff" font-size="11">— you</text>
+        </svg>
+        <div class="hero-stats">
+          <div><b>26</b><span>spm</span></div>
+          <div><b>1 : 2.0</b><span>ratio</span></div>
+          <div><b>1.38 m</b><span>length</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- HOW -->
+  <section id="how" class="section">
+    <div class="wrap">
+      <p class="eyebrow">How it works</p>
+      <h2>From phone video to a coach's breakdown</h2>
+      <div class="steps">
+        <article class="step">
+          <span class="step-n">1</span>
+          <h3>Pose tracking</h3>
+          <p>A pose model runs on every frame at two scales (full frame and an upsampled crop around the rower) and keeps the most confident, most consistent skeleton.</p>
+        </article>
+        <article class="step">
+          <span class="step-n">2</span>
+          <h3>Camera calibration</h3>
+          <p>The seat runs along the rail, so the hip's path gives the rail direction and removes camera tilt. Leg segment ratios correct for an off-square camera, and your height sets the scale in metres.</p>
+        </article>
+        <article class="step">
+          <span class="step-n">3</span>
+          <h3>Stroke physics</h3>
+          <p>Handle motion splits each stroke into drive and recovery. An erg flywheel model (inertia, air drag, one-way clutch) is fitted to the handle's path to estimate force, work and power.</p>
+        </article>
+        <article class="step">
+          <span class="step-n">4</span>
+          <h3>Score &amp; coach</h3>
+          <p>Your typical stroke is compared with a reference model built from published biomechanics. You get a 0 to 100 score, your three biggest fixes, and a drill for each.</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- ANALYZE -->
+  <section id="analyze" class="section section-alt">
+    <div class="wrap">
+      <p class="eyebrow">Analyze</p>
+      <h2>Upload a side-view erg video</h2>
+      <div class="analyze-grid">
+        <form id="upload-form" class="card upload-card" novalidate>
+          <label class="drop" id="drop">
+            <input type="file" id="file" accept="video/*" hidden>
+            <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
+            <strong id="drop-title">Drop your video here or click to browse</strong>
+            <span id="drop-sub">MP4, MOV, AVI, MKV or WebM · up to 400 MB · first 90 s analysed</span>
+          </label>
+          <div class="fields">
+            <label>Rower height (cm)
+              <input type="number" id="height" value="180" min="120" max="230" step="1" required>
+              <small>Sets the real-world scale.</small>
+            </label>
+            <label>Drag factor
+              <input type="number" id="drag" value="120" min="60" max="250" step="1" required>
+              <small>From the PM5 (menu → Drag factor). Clubs often use 110–130.</small>
+            </label>
+          </div>
+          <button class="btn btn-primary btn-block" id="analyze-btn" type="submit" disabled>Analyze stroke</button>
+          <p class="form-error" id="form-error" role="alert" hidden></p>
+          <div class="demo-row">
+            <span>No video handy?</span>
+            <button type="button" class="btn btn-sm btn-ghost-dark" data-demo="good">Demo: clean stroke</button>
+            <button type="button" class="btn btn-sm btn-ghost-dark" data-demo="needs-work">Demo: common faults</button>
+          </div>
+        </form>
+        <aside class="card tips">
+          <h3>Filming checklist</h3>
+          <ol>
+            <li><b>Side on.</b> Put the camera level with the seat, square to the erg, 3 to 4 m away.</li>
+            <li><b>Whole body in frame</b> at the catch and finish: head, hands, feet and the handle.</li>
+            <li><b>Steady phone.</b> Use a tripod or lean it on something. Landscape, 30 or 60 fps.</li>
+            <li><b>Good light,</b> and nothing between the camera and the rower.</li>
+            <li><b>At least 10 strokes</b> at a steady rate. 20 to 60 seconds is ideal.</li>
+          </ol>
+          <p class="muted">Video is processed on this server and is not shared anywhere.</p>
+        </aside>
+      </div>
+
+      <!-- PROGRESS -->
+      <div class="card progress-card" id="progress" hidden>
+        <div class="progress-head">
+          <h3 id="progress-title">Analyzing…</h3>
+          <span id="progress-pct">0%</span>
+        </div>
+        <div class="bar"><div class="bar-fill" id="bar-fill"></div></div>
+        <ol class="stage-list" id="stage-list"></ol>
+      </div>
+    </div>
+  </section>
+
+  <!-- RESULTS -->
+  <section id="results" class="section" hidden>
+    <div class="wrap">
+      <div class="results-head">
+        <div>
+          <p class="eyebrow">Your analysis</p>
+          <h2 id="results-title">Typical stroke report</h2>
+          <p class="muted" id="results-sub"></p>
+        </div>
+        <div class="results-actions">
+          <a class="btn btn-sm btn-ghost-dark" id="download-json" download>Download report (JSON)</a>
+          <a class="btn btn-sm btn-primary" href="#analyze">Analyze another</a>
+        </div>
+      </div>
+
+      <div class="grid-score">
+        <div class="card score-card">
+          <div class="ring" id="score-ring"></div>
+          <div class="cat-list" id="cat-list"></div>
+        </div>
+        <div class="stat-grid" id="stat-grid"></div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card video-card">
+          <div class="card-head"><h3>Annotated video</h3><span class="legend-inline"><i class="sw sw-drive"></i>Drive <i class="sw sw-rec"></i>Recovery</span></div>
+          <video id="video" controls playsinline muted loop></video>
+        </div>
+        <div class="card">
+          <div class="card-head"><h3>Your top priorities</h3></div>
+          <div id="priorities" class="priorities"></div>
+          <div id="strengths" class="strengths"></div>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head">
+            <h3>Force curve (estimated) vs ideal</h3>
+            <span class="badge" id="force-quality"></span>
+          </div>
+          <div class="chart" id="chart-force"></div>
+          <p class="chart-note">Handle force from catch to finish, fitted to your handle's motion with an erg physics model. Peak force is typically within ±20%; fine shape detail needs PM5 data.</p>
+        </div>
+        <div class="card">
+          <div class="card-head"><h3>Drive sequencing: legs → back → arms</h3></div>
+          <div class="chart" id="chart-seq"></div>
+          <p class="chart-note">Speed each body segment adds to the handle across the drive. Ideal: legs peak first, then the back, then the arms.</p>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head"><h3>Body angle through the stroke</h3></div>
+          <div class="chart" id="chart-trunk"></div>
+          <p class="chart-note">Trunk angle from vertical (forward is positive), catch to catch. Shaded bands are the ideal catch and finish ranges.</p>
+        </div>
+        <div class="card">
+          <div class="card-head"><h3>Rhythm</h3></div>
+          <div id="rhythm"></div>
+          <div class="chart chart-sm" id="chart-timeline"></div>
+          <p class="chart-note">Handle position over the clip. Orange is drive, blue is recovery.</p>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h3>All metrics vs the ideal stroke</h3></div>
+        <div class="table-wrap"><table class="table" id="metric-table"></table></div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head"><h3>Stroke by stroke</h3></div>
+          <div class="table-wrap"><table class="table table-compact" id="stroke-table"></table></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h3>Calibration &amp; quality</h3></div>
+          <dl class="kv" id="calib"></dl>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SCIENCE -->
+  <section id="science" class="section section-alt">
+    <div class="wrap">
+      <p class="eyebrow">The ideal stroke</p>
+      <h2>What we compare you against</h2>
+      <div class="science-grid">
+        <article class="card">
+          <h3>Force curve</h3>
+          <p>One broad, smooth arch with no spikes or wobbles (Concept2). The peak sits around 30–45% of the drive, and average force is 50–60% of peak. Fuller, more rectangular curves move the boat further for the same peak effort (Kleshnev).</p>
+        </article>
+        <article class="card">
+          <h3>Sequencing</h3>
+          <p>Legs start the drive while the back holds its angle, then the back swings open, and the arms finish. On the erg, legs give roughly 40–46% of the handle's travel, the trunk 29–31% and the arms 23–28%.</p>
+        </article>
+        <article class="card">
+          <h3>Positions</h3>
+          <p>At the catch: shins near vertical, body rocked forward about 20–30° (1 o'clock). At the finish: legs flat, a slight layback of about 10–20° (11 o'clock), and the handle drawn to the lower ribs.</p>
+        </article>
+        <article class="card">
+          <h3>Rhythm</h3>
+          <p>At steady rates the recovery takes about twice as long as the drive (1:2). As the rate rises the recovery shortens much more than the drive, so the target ratio falls to about 1:1.3 at race pace.</p>
+        </article>
+      </div>
+      <p class="muted sources">Sources: Kleshnev, <i>Rowing Biomechanics Newsletter</i> (force curve ratio, segment contributions); Concept2, "Working with the Force Curve"; RowPerfect, "What % of the stroke is legs, back or arms"; Winter, <i>Biomechanics and Motor Control of Human Movement</i> (segment proportions); Dudhia, "The Physics of Ergometers" (flywheel model). RowingInMotion's typical-stroke method inspired our outlier-filtered stroke averaging.</p>
+    </div>
+  </section>
+</main>
+
+<footer class="footer">
+  <div class="wrap footer-inner">
+    <span>StrokeSight · v0.1 MVP</span>
+    <span class="muted">Estimates from video. Not a substitute for a coach or force-sensor data.</span>
+  </div>
+</footer>
+
+<div id="tooltip" class="tooltip" role="tooltip" hidden></div>
+<script src="charts.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
