@@ -19,6 +19,7 @@
       <a href="#how">How it works</a>
       <a href="#analyze">Analyze</a>
       <a href="#science">The ideal stroke</a>
+      <a href="founder.html">Founder</a>
       <a class="btn btn-sm btn-primary" href="#analyze">Upload a video</a>
     </nav>
   </div>
@@ -43,30 +44,15 @@
           <li><span class="dot"></span>Coaching cues &amp; drills</li>
         </ul>
       </div>
-      <div class="hero-card" aria-hidden="true">
+      <div class="hero-card">
         <div class="hero-card-head">
-          <span>Typical stroke</span><span class="pill pill-good">Score 92</span>
+          <span>The ideal stroke, live</span><span class="pill pill-good">26 spm</span>
         </div>
-        <svg viewBox="0 0 400 210" class="hero-svg">
-          <defs>
-            <linearGradient id="hg" x1="0" x2="0" y1="0" y2="1">
-              <stop offset="0" stop-color="#33b5ff" stop-opacity=".35"/>
-              <stop offset="1" stop-color="#33b5ff" stop-opacity="0"/>
-            </linearGradient>
-          </defs>
-          <g stroke="rgba(255,255,255,.08)"><line x1="30" x2="390" y1="40" y2="40"/><line x1="30" x2="390" y1="95" y2="95"/><line x1="30" x2="390" y1="150" y2="150"/></g>
-          <path d="M30 180 C70 178 90 40 160 38 S300 120 390 180" fill="none" stroke="rgba(255,255,255,.55)" stroke-width="2" stroke-dasharray="6 6"/>
-          <path d="M30 180 C75 178 95 55 165 48 S300 110 390 180 L390 180 L30 180Z" fill="url(#hg)"/>
-          <path d="M30 180 C75 178 95 55 165 48 S300 110 390 180" fill="none" stroke="#33b5ff" stroke-width="3"/>
-          <text x="30" y="202" fill="rgba(255,255,255,.6)" font-size="11">Catch</text>
-          <text x="352" y="202" fill="rgba(255,255,255,.6)" font-size="11">Finish</text>
-          <text x="248" y="58" fill="rgba(255,255,255,.75)" font-size="11">- - ideal</text>
-          <text x="248" y="74" fill="#33b5ff" font-size="11">— you</text>
-        </svg>
+        <div id="hero-rower" class="hero-rower"></div>
         <div class="hero-stats">
           <div><b>26</b><span>spm</span></div>
           <div><b>1 : 2.0</b><span>ratio</span></div>
-          <div><b>1.38 m</b><span>length</span></div>
+          <div><b>+25° → −14°</b><span>body swing</span></div>
         </div>
       </div>
     </div>
@@ -200,6 +186,15 @@
         <div class="stat-grid" id="stat-grid"></div>
       </div>
 
+      <div class="card replay-card">
+        <div class="card-head">
+          <h3>Your stroke, replayed</h3>
+          <span class="legend-inline"><i class="sw sw-you"></i>You (typical stroke) <i class="sw sw-ghost"></i>Ideal</span>
+        </div>
+        <div id="replay"></div>
+        <p class="chart-note">A model rower moved by your measured seat travel, body angle and handle position, averaged over your typical stroke and played at your real stroke rate. The dashed figure is the ideal stroke at the same rate and ratio. Drag the bar to step through it.</p>
+      </div>
+
       <div class="grid-2">
         <div class="card video-card">
           <div class="card-head"><h3>Annotated video</h3><span class="legend-inline"><i class="sw sw-drive"></i>Drive <i class="sw sw-rec"></i>Recovery</span></div>
@@ -313,6 +308,7 @@
 
 <div id="tooltip" class="tooltip" role="tooltip" hidden></div>
 <script src="charts.js"></script>
+<script src="rower.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

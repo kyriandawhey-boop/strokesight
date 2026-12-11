@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Founder · StrokeSight</title>
+  <meta name="description" content="Jonathan Zhang, a high school rower from Washington, DC, built StrokeSight to give every rower a coach's eye on the erg.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230b1f3a'/%3E%3Cpath d='M5 22 C10 22 11 9 16 9 S23 20 27 22' stroke='%2333b5ff' stroke-width='3' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="founder.css">
+</head>
+<body>
+<header class="nav">
+  <div class="wrap nav-inner">
+    <a class="brand" href="./" aria-label="StrokeSight home">
+      <svg viewBox="0 0 32 32" width="28" height="28" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#0b1f3a"/><path d="M5 22 C10 22 11 9 16 9 S23 20 27 22" stroke="#33b5ff" stroke-width="3" fill="none" stroke-linecap="round"/></svg>
+      <span>Stroke<strong>Sight</strong></span>
+    </a>
+    <nav class="nav-links">
+      <a href="./#how">How it works</a>
+      <a href="./#analyze">Analyze</a>
+      <a href="./#science">The ideal stroke</a>
+      <a href="founder.html" aria-current="page">Founder</a>
+      <a class="btn btn-sm btn-primary" href="./#analyze">Upload a video</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <!-- HERO -->
+  <section class="hero founder-hero">
+    <div class="wrap founder-grid">
+      <div>
+        <p class="eyebrow">Meet the founder</p>
+        <h1 data-f="name">Jonathan Zhang</h1>
+        <p class="founder-tag"><span data-f="role">Founder of StrokeSight</span> · <span data-f="tagline">High school rower, Washington, DC</span></p>
+        <p class="lede" data-f="intro">I row in high school in Washington, DC. I built StrokeSight so any rower with a phone can see their stroke the way a coach does: every catch, every drive, every recovery, measured.</p>
+        <div class="hero-cta">
+          <a class="btn btn-primary" href="./#analyze">Analyze your stroke</a>
+          <a class="btn btn-ghost" href="./?demo=good">Watch the demo</a>
+        </div>
+      </div>
+      <div class="founder-portrait">
+        <div class="portrait-ring">
+          <img data-f="photo" alt="Jonathan Zhang" hidden>
+          <span class="monogram" data-f="initials">JZ</span>
+        </div>
+        <div id="founder-rower" class="founder-rower" aria-hidden="true"></div>
+      </div>
+    </div>
+    <svg class="founder-waves" viewBox="0 0 1440 90" preserveAspectRatio="none" aria-hidden="true">
+      <path class="wave w1" d="M0 50 C 240 10, 480 90, 720 50 S 1200 10, 1440 50 L1440 90 L0 90Z"/>
+      <path class="wave w2" d="M0 60 C 240 30, 480 95, 720 60 S 1200 30, 1440 60 L1440 90 L0 90Z"/>
+    </svg>
+  </section>
+
+  <!-- STATS (shown only for the fields filled in below) -->
+  <section class="section founder-stats-section" id="stats" hidden>
+    <div class="wrap">
+      <p class="eyebrow">On the water and on the erg</p>
+      <div class="founder-stats" id="founder-stats"></div>
+    </div>
+  </section>
+
+  <!-- STORY -->
+  <section class="section">
+    <div class="wrap founder-story">
+      <div>
+        <p class="eyebrow">Why I built it</p>
+        <h2>A coach's eye for every stroke</h2>
+      </div>
+      <div class="story-body" data-f="story">
+        <p>In rowing, a lot of the work happens on the erg, and a coach can't watch every stroke of every rower. Small habits, like opening the back too early or rushing the slide, are easy to miss and hard to feel from the inside.</p>
+        <p>Pro teams in other sports use cameras and computer vision to break down technique. I wanted that for rowers: film yourself from the side, upload it, and get a clear breakdown of your timing, sequencing, body angles and force curve, plus the three things to fix first.</p>
+        <p>StrokeSight is built from published rowing biomechanics and stress-tested on a simulated rower and real erg footage. When the video isn't good enough to trust, it says so.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- PRINCIPLES -->
+  <section class="section section-alt">
+    <div class="wrap">
+      <p class="eyebrow">What StrokeSight stands for</p>
+      <h2>Built by a rower, for rowers</h2>
+      <div class="principles">
+        <article class="card principle">
+          <span class="p-icon" aria-hidden="true">🎯</span>
+          <h3>Fix what matters</h3>
+          <p>Not 40 numbers. Your three biggest fixes, ranked, each with a drill you can do at the next practice.</p>
+        </article>
+        <article class="card principle">
+          <span class="p-icon" aria-hidden="true">🔍</span>
+          <h3>Honest numbers</h3>
+          <p>Every analysis gets a tracking grade from A to D, so you know how far to trust it, plus tips to film a better clip next time.</p>
+        </article>
+        <article class="card principle">
+          <span class="p-icon" aria-hidden="true">📚</span>
+          <h3>Grounded in research</h3>
+          <p>The ideal stroke comes from rowing biomechanics: force-curve shape, legs-back-arms sequencing, catch and finish angles and rhythm.</p>
+        </article>
+        <article class="card principle">
+          <span class="p-icon" aria-hidden="true">🔒</span>
+          <h3>Your video stays yours</h3>
+          <p>Videos are processed on the server that runs StrokeSight and aren't shared anywhere.</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- ROADMAP -->
+  <section class="section">
+    <div class="wrap">
+      <p class="eyebrow">Where it's going</p>
+      <h2>The roadmap</h2>
+      <ol class="roadmap">
+        <li class="done"><b>Video stroke analysis</b><span>Pose tracking, stroke phases, force-curve estimate, scoring and drills.</span></li>
+        <li class="done"><b>PM5 force data</b><span>Attach real force curves from the erg monitor and compare them with the video.</span></li>
+        <li class="now"><b>Calibrate on real rowers</b><span>Collect side-view clips with PM5 data from real crews to tune every threshold.</span></li>
+        <li><b>Live PM5 over Bluetooth</b><span>Read the force curve straight from the monitor while you row.</span></li>
+        <li><b>Team accounts</b><span>Progress over time, and sharing with coaches and teammates.</span></li>
+        <li><b>On the water</b><span>Boat-mode analysis from video. The hardest problem, and the end goal.</span></li>
+      </ol>
+    </div>
+  </section>
+
+  <section class="section section-alt founder-cta">
+    <div class="wrap">
+      <h2>See your stroke</h2>
+      <p class="muted">Film 20 to 60 seconds from the side, upload it, and get your breakdown.</p>
+      <div class="hero-cta center">
+        <a class="btn btn-primary" href="./#analyze">Analyze my stroke</a>
+        <a class="btn btn-ghost-dark" href="./?demo=needs-work">See a demo with common faults</a>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="footer">
+  <div class="wrap footer-inner">
+    <span>StrokeSight · v0.2</span>
+    <span class="muted">Estimates from video. Not a substitute for a coach or force-sensor data.</span>
+  </div>
+</footer>
+
+<script>
+  /* ---- Edit these to update the page. Empty fields are hidden. ---- */
+  window.FOUNDER = {
+    photo: "",          // e.g. "jonathan.jpg" (put the file in web/)
+    stats: [
+      // Shown as tiles. Leave value empty ("") to hide a tile.
+      { label: "School", value: "" },
+      { label: "Team / club", value: "" },
+      { label: "Years rowing", value: "" },
+      { label: "Seat / side", value: "" },
+      { label: "2k erg PR", value: "" },
+      { label: "Favourite piece", value: "" },
+    ],
+  };
+</script>
+<script src="rower.js"></script>
+<script>
+  (function () {
+    const F = window.FOUNDER || {};
+    const img = document.querySelector("[data-f=photo]");
+    if (F.photo) {
+      img.src = F.photo; img.hidden = false;
+      document.querySelector("[data-f=initials]").hidden = true;
+    }
+    const stats = (F.stats || []).filter(s => s.value && String(s.value).trim());
+    if (stats.length) {
+      document.getElementById("stats").hidden = false;
+      const box = document.getElementById("founder-stats");
+      stats.forEach((s, i) => {
+        const d = document.createElement("div"); d.className = "fstat stat-in"; d.style.setProperty("--i", i);
+        const a = document.createElement("span"); a.textContent = s.label;
+        const b = document.createElement("b"); b.textContent = s.value;
+        d.append(a, b); box.appendChild(d);
+      });
+    }
+    const r = document.getElementById("founder-rower");
+    if (window.Rower) Rower.mount(r, { H: 1.83, rate: 22, drivePct: 32, dark: true, ariaLabel: "Animated rower" });
+  })();
+</script>
+</body>
+</html>

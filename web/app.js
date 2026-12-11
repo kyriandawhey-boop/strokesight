@@ -20,6 +20,23 @@
     return `${m}:${r.toFixed(1).padStart(4, "0")}`;
   };
 
+  const REDUCED = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const heroRower = document.getElementById("hero-rower");
+  if (heroRower && window.Rower) Rower.mount(heroRower, { H: 1.83, rate: 26, drivePct: 33.3, dark: true, ariaLabel: "Animated rower showing the ideal stroke" });
+
+  // Count a number up from 0 (respects reduced motion).
+  function countUp(node, to, decimals, ms) {
+    if (REDUCED || to == null || !isFinite(to)) { node.textContent = fmt(to, decimals); return; }
+    const t0 = performance.now();
+    const step = (t) => {
+      const k = Math.min(1, (t - t0) / (ms || 900));
+      const e = 1 - Math.pow(1 - k, 3);
+      node.textContent = fmt(to * e, decimals);
+      if (k < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  }
+
   // ---------- File selection ----------
   function setFile(f) {
     file = f;
@@ -168,8 +185,11 @@
     const s = sc.overall || 0;
     const col = s >= 80 ? C.good : s >= 60 ? C.warn : C.bad;
     const circ = 2 * Math.PI * 78;
-    $("#score-ring").innerHTML = `<svg viewBox="0 0 180 180"><circle cx="90" cy="90" r="78" fill="none" stroke="#eef2f7" stroke-width="14"/><circle cx="90" cy="90" r="78" fill="none" stroke="${col}" stroke-width="14" stroke-linecap="round" stroke-dasharray="${circ}" stroke-dashoffset="${circ * (1 - s / 100)}"/></svg><div class="ring-label"><b>${fmt(s)}</b><span>out of 100</span><em></em></div>`;
+    $("#score-ring").innerHTML = `<svg viewBox="0 0 180 180"><circle cx="90" cy="90" r="78" fill="none" stroke="#eef2f7" stroke-width="14"/><circle cx="90" cy="90" r="78" fill="none" stroke="${col}" stroke-width="14" stroke-linecap="round" stroke-dasharray="${circ}" stroke-dashoffset="${circ}" class="ring-arc"/></svg><div class="ring-label"><b>0</b><span>out of 100</span><em></em></div>`;
     $("#score-ring em").textContent = sc.grade;
+    const arc = $("#score-ring .ring-arc");
+    requestAnimationFrame(() => requestAnimationFrame(() => arc.setAttribute("stroke-dashoffset", circ * (1 - s / 100))));
+    countUp($("#score-ring b"), s, 0, 1100);
 
     const cl = $("#cat-list"); cl.innerHTML = "";
     sc.categories.forEach(c => {
@@ -178,7 +198,8 @@
       const tr = document.createElement("div"); tr.className = "cat-track";
       const fi = document.createElement("div"); fi.className = "cat-fill";
       const v = c.score == null ? 0 : c.score;
-      fi.style.width = v + "%";
+      fi.style.width = "0%";
+      requestAnimationFrame(() => requestAnimationFrame(() => { fi.style.width = v + "%"; }));
       fi.style.background = v >= 80 ? C.good : v >= 60 ? C.warn : C.bad;
       tr.appendChild(fi); row.appendChild(tr);
       const b = document.createElement("b"); b.textContent = fmt(c.score); row.appendChild(b);
@@ -196,8 +217,8 @@
       [pmF ? "Peak force" : "Est. peak force", fmt(sum.peak_force) + " N", pmF ? "from your PM5" : `peak handle ${fmt(sum.peak_handle_speed, 2)} m/s`],
     ];
     const sg = $("#stat-grid"); sg.innerHTML = "";
-    stats.forEach(([a, b, c]) => {
-      const d = document.createElement("div"); d.className = "stat";
+    stats.forEach(([a, b, c], k) => {
+      const d = document.createElement("div"); d.className = "stat stat-in"; d.style.setProperty("--i", k);
       const s1 = document.createElement("span"); s1.textContent = a;
       const s2 = document.createElement("b"); s2.textContent = b;
       const s3 = document.createElement("small"); s3.textContent = c;
@@ -207,6 +228,9 @@
     // Video
     const v = $("#video");
     if (R.annotated_video) { v.src = `/api/jobs/${id}/video?ts=${Date.now()}`; v.parentElement.hidden = false; }
+
+    // Stroke replay
+    renderReplay(R);
 
     // Priorities
     const pr = $("#priorities"); pr.innerHTML = "";
@@ -283,6 +307,12 @@
     const d1 = document.createElement("div"); d1.style.width = dpct + "%"; d1.style.background = C.drive; d1.textContent = `Drive ${fmt(sum.drive_time, 2)} s`;
     const d2 = document.createElement("div"); d2.style.width = (100 - dpct) + "%"; d2.style.background = C.rec; d2.textContent = `Recovery ${fmt(sum.recovery_time, 2)} s`;
     bar.append(d1, d2);
+    const beat = document.createElement("i"); beat.className = "rhythm-beat"; bar.appendChild(beat);
+    const period = (sum.drive_time || 0) + (sum.recovery_time || 0);
+    if (!REDUCED && period > 0 && beat.animate) {
+      beat.animate([{ left: "0%" }, { left: dpct + "%", offset: sum.drive_time / period }, { left: "100%" }],
+        { duration: period * 1000, iterations: Infinity, easing: "linear" });
+    } else beat.hidden = true;
     const meta = document.createElement("div"); meta.className = "rhythm-meta";
     const a = document.createElement("span"); a.textContent = `Your ratio 1 : ${fmt(sum.ratio, 2)} at ${fmt(sum.stroke_rate, 1)} spm`;
     const b = document.createElement("span"); b.textContent = `Target 1 : ${fmt(rb.lo, 1)} to ${fmt(rb.hi, 1)} (drive ≈ ${fmt(idealPct)}% of stroke)`;
@@ -358,6 +388,22 @@
     (cal.notes || []).forEach(n => { const dt = document.createElement("dt"); dt.textContent = "Note"; const dd = document.createElement("dd"); dd.textContent = n; dl.append(dt, dd); });
 
     if (!refresh) sec.scrollIntoView({ behavior: "smooth" });
+  }
+
+  // ---------- Stroke replay ----------
+  function renderReplay(R) {
+    const box = $("#replay"), card = box.closest(".card");
+    const typ = R.typical || {};
+    if (!window.Rower || !typ.seat_cycle || !typ.handle_cycle || !typ.trunk_cycle) { card.hidden = true; return; }
+    card.hidden = false;
+    Rower.mount(box, {
+      H: (R.settings && R.settings.rower_height_m) || 1.8,
+      cycle: { seat: typ.seat_cycle.mean, trunk: typ.trunk_cycle.mean, handle: typ.handle_cycle.mean },
+      drivePct: (typ.metrics && typ.metrics.drive_pct) || 33,
+      rate: R.summary.stroke_rate || 24,
+      ghost: true, controls: true, readouts: true,
+      ariaLabel: "Animated replay of your typical stroke",
+    });
   }
 
   // ---------- Force curve (+ PM5) ----------
