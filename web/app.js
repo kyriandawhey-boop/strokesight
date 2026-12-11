@@ -6,6 +6,8 @@
   const err = $("#form-error");
   let file = null;
   let polling = null;
+  let currentJob = null;
+  let currentFile = null;
 
   const C = {
     s1: "#257de0", s2: "#f47230", s3: "#00b894", ref: "#8a93a3",
@@ -43,6 +45,7 @@
     fd.append("file", file);
     fd.append("height_cm", h);
     fd.append("drag_factor", d);
+    currentFile = file.name;
     startProgress("Uploading video…");
     uploadWithProgress(fd);
   });
@@ -63,6 +66,7 @@
 
   document.querySelectorAll("[data-demo]").forEach(b => b.addEventListener("click", async () => {
     document.getElementById("analyze").scrollIntoView({ behavior: "smooth" });
+    currentFile = b.dataset.demo === "good" ? "Demo: clean stroke" : "Demo: common faults";
     startProgress("Running demo analysis…");
     try {
       const r = await fetch("/api/demo", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ preset: b.dataset.demo }) });
@@ -143,13 +147,22 @@
     return s;
   }
 
-  function renderResults(id, R) {
+  function renderResults(id, R, refresh) {
     const sec = $("#results");
     sec.hidden = false;
     const sum = R.summary, sc = R.score, typ = R.typical;
+    const lab = (l) => (R.pm5 && R.pm5.curve ? l.replace("(est.)", "(PM5)") : l);
     $("#results-title").textContent = R.source === "synthetic" ? "Demo rower · typical stroke report" : "Typical stroke report";
     $("#results-sub").textContent = `${sum.strokes_used} of ${sum.strokes_detected} strokes used (outliers removed) · ${fmt(R.video.duration_s, 1)} s of video at ${fmt(R.video.fps)} fps`;
     $("#download-json").href = `/api/jobs/${id}/report.json`;
+    currentJob = id;
+    currentFile = currentFile || (R.source === "synthetic" ? "Demo rower" : "Video");
+    const url = new URL(location.href);
+    url.searchParams.delete("demo");
+    url.searchParams.set("job", id);
+    history.replaceState(null, "", url.toString());
+    renderQuality(R.quality);
+    saveHistory(id, R);
 
     // Score ring
     const s = sc.overall || 0;
@@ -173,13 +186,14 @@
     });
 
     // Stat tiles
+    const pmP = R.pm5 && R.pm5.pm5_power_w != null, pmF = R.pm5 && R.pm5.curve;
     const stats = [
       ["Stroke rate", fmt(sum.stroke_rate, 1), "strokes / min"],
       ["Ratio", "1 : " + fmt(sum.ratio, 1), `drive ${fmt(sum.drive_time, 2)} s · rec ${fmt(sum.recovery_time, 2)} s`],
       ["Stroke length", fmt(sum.stroke_length, 2) + " m", "handle travel"],
-      ["Est. power", fmt(sum.power_w) + " W", "from erg model"],
-      ["Est. pace", pace(sum.pace_500m_s), "per 500 m"],
-      ["Est. peak force", fmt(sum.peak_force) + " N", `peak handle ${fmt(sum.peak_handle_speed, 2)} m/s`],
+      [pmP ? "Power" : "Est. power", fmt(sum.power_w) + " W", pmP ? "from your PM5" : "flywheel energy balance"],
+      [pmP ? "Pace" : "Est. pace", pace(sum.pace_500m_s), "per 500 m"],
+      [pmF ? "Peak force" : "Est. peak force", fmt(sum.peak_force) + " N", pmF ? "from your PM5" : `peak handle ${fmt(sum.peak_handle_speed, 2)} m/s`],
     ];
     const sg = $("#stat-grid"); sg.innerHTML = "";
     stats.forEach(([a, b, c]) => {
@@ -205,7 +219,7 @@
     items.forEach((f, i) => {
       const d = document.createElement("div"); d.className = "prio " + f.severity;
       const top = document.createElement("div"); top.className = "prio-top";
-      const h = document.createElement("h4"); h.textContent = `${i + 1}. ${f.title}`;
+      const h = document.createElement("h4"); h.textContent = `${i + 1}. ${lab(f.title)}`;
       const meta = document.createElement("span"); meta.className = "meta"; meta.textContent = `You ${f.value} · ideal ${f.ideal}`;
       top.append(h, meta);
       const p = document.createElement("p"); p.textContent = f.message;
@@ -219,28 +233,15 @@
     if (sc.feedback.strengths.length) {
       const h = document.createElement("h4"); h.textContent = "What you're doing well";
       const chips = document.createElement("div"); chips.className = "chips";
-      sc.feedback.strengths.forEach(x => { const c = document.createElement("span"); c.className = "chip"; c.textContent = `✓ ${x.title} (${x.value})`; chips.appendChild(c); });
+      sc.feedback.strengths.forEach(x => { const c = document.createElement("span"); c.className = "chip"; c.textContent = `✓ ${lab(x.title)} (${x.value})`; chips.appendChild(c); });
       st.append(h, chips);
     }
 
-    // Force curve
     const xs = Array.from({ length: 101 }, (_, i) => i);
-    if (typ.force) {
-      const f = typ.force;
-      const q = $("#force-quality");
-      q.textContent = `Fit quality: ${f.quality}`;
-      Charts.lineChart($("#chart-force"), {
-        x: xs, xDomain: [0, 100], xLabel: "Drive (% of handle travel)", yLabel: "Force (N)", yZero: true,
-        xFmt: v => v + "%", xTipFmt: v => `${v}% of drive`, yFmt: v => Math.round(v), yTipFmt: v => Math.round(v) + " N",
-        series: [
-          { name: "Ideal shape (scaled to your peak)", y: f.ideal, color: C.ref, dash: true },
-          { name: "You (estimated)", y: f.curve, color: C.s1, width: 2.5, area: true, band: { lo: f.curve.map((v, i) => Math.max(0, v - f.sd[i])), hi: f.curve.map((v, i) => v + f.sd[i]) } },
-        ],
-        markers: [{ x: xs[f.curve.indexOf(Math.max(...f.curve))], y: Math.max(...f.curve), color: C.s1, label: `Peak ${Math.round(Math.max(...f.curve))} N` }],
-      });
-    } else {
-      $("#chart-force").textContent = "Force curve could not be estimated for this clip.";
-    }
+
+    // Force curve
+    renderForce(R);
+    renderPm5Compare(R);
 
     // Sequencing
     if (typ.legs_v) {
@@ -318,7 +319,7 @@
         g.appendChild(td); tb.appendChild(g); lastCat = r.category;
       }
       const tr = document.createElement("tr");
-      [r.label, r.display, r.ideal, r.score == null ? "–" : fmt(r.score)].forEach(t => { const td = document.createElement("td"); td.textContent = t; tr.appendChild(td); });
+      [lab(r.label), r.display, r.ideal, r.score == null ? "–" : fmt(r.score)].forEach(t => { const td = document.createElement("td"); td.textContent = t; tr.appendChild(td); });
       const td = document.createElement("td"); td.appendChild(statusEl(r.status)); tr.appendChild(td);
       tb.appendChild(tr);
     });
@@ -349,11 +350,190 @@
       ["Scale", `${fmt(cal.m_per_px * 1000, 2)} mm / px (${cal.method})`],
       ["Drag factor", fmt(R.settings.drag_factor)],
       ["Force fit error", typ.force ? `${fmt(typ.force.fit_rms_mm, 1)} mm RMS` : "–"],
+      ["Power cross-check", typ.force && typ.force.magnitude_check ? typ.force.magnitude_check : "–"],
+      ["Hands tracked (drive)", typ.handle_tracked_pct != null ? fmt(typ.handle_tracked_pct) + "% of samples" : "–"],
     ];
     const dl = $("#calib"); dl.innerHTML = "";
     kv.forEach(([k, v]) => { const dt = document.createElement("dt"); dt.textContent = k; const dd = document.createElement("dd"); dd.textContent = v; dl.append(dt, dd); });
     (cal.notes || []).forEach(n => { const dt = document.createElement("dt"); dt.textContent = "Note"; const dd = document.createElement("dd"); dd.textContent = n; dl.append(dt, dd); });
 
-    sec.scrollIntoView({ behavior: "smooth" });
+    if (!refresh) sec.scrollIntoView({ behavior: "smooth" });
   }
+
+  // ---------- Force curve (+ PM5) ----------
+  function renderForce(R) {
+    const typ = R.typical, xs = Array.from({ length: 101 }, (_, i) => i);
+    const pm = R.pm5 && R.pm5.curve ? R.pm5 : null;
+    const q = $("#force-quality");
+    $("#force-title").textContent = pm ? "Force curve: PM5 vs video estimate vs ideal" : "Force curve (estimated) vs ideal";
+    q.className = "badge" + (pm ? " badge-pm5" : "");
+    $("#chart-force").innerHTML = "";
+    if (!typ.force && !pm) { $("#chart-force").textContent = "Force curve could not be estimated for this clip."; return; }
+    const f = typ.force;
+    q.textContent = pm ? `Measured by PM5 · ${pm.strokes_used} strokes` : `Fit quality: ${f.quality}`;
+    const series = [];
+    const main = pm ? pm.curve : f.curve;
+    const peak = Math.max(...main);
+    const ideal = R.ideal.force_template.map(v => v * peak);
+    series.push({ name: "Ideal shape (scaled to your peak)", y: ideal, color: C.ref, dash: true });
+    if (pm) {
+      series.push({ name: "PM5 (measured)", y: pm.curve, color: C.s3, width: 2.5, area: true, band: { lo: pm.curve.map((v, i) => Math.max(0, v - pm.sd[i])), hi: pm.curve.map((v, i) => v + pm.sd[i]) } });
+      if (f) series.push({ name: "Video estimate", y: f.curve, color: C.s1, width: 2 });
+    } else {
+      series.push({ name: "You (estimated)", y: f.curve, color: C.s1, width: 2.5, area: true, band: { lo: f.curve.map((v, i) => Math.max(0, v - f.sd[i])), hi: f.curve.map((v, i) => v + f.sd[i]) } });
+    }
+    Charts.lineChart($("#chart-force"), {
+      x: xs, xDomain: [0, 100], xLabel: "Drive (% of handle travel)", yLabel: "Force (N)", yZero: true,
+      xFmt: v => v + "%", xTipFmt: v => `${v}% of drive`, yFmt: v => Math.round(v), yTipFmt: v => Math.round(v) + " N",
+      series,
+      markers: [{ x: xs[main.indexOf(peak)], y: peak, color: pm ? C.s3 : C.s1, label: `Peak ${Math.round(peak)} N` }],
+    });
+    $("#force-note").textContent = pm
+      ? "Green is the force your PM5 measured (average of your strokes, ±1 SD band). Blue is what the video model estimated for the same piece. Shape metrics in your score now use the PM5 curve."
+      : "Handle force from catch to finish, fitted to your handle's motion with an erg physics model. Power comes from an energy balance on the flywheel and is the most reliable number here; peak force is typically within ±20%, and fine shape detail needs PM5 data.";
+  }
+
+  function renderPm5Compare(R) {
+    const box = $("#pm5-compare"), pm = R.pm5;
+    $("#pm5-remove").hidden = !pm;
+    $("#pm5-error").hidden = true;
+    box.innerHTML = "";
+    if (!pm) { box.hidden = true; return; }
+    const ve = pm.video_estimate || {};
+    const tiles = [];
+    if (pm.metrics) {
+      tiles.push(["Peak force", `${fmt(pm.metrics.peak_force)} N`, `video est. ${fmt(ve.peak_force)} N (${pm.video_peak_error_pct > 0 ? "+" : ""}${fmt(pm.video_peak_error_pct)}%)`]);
+      tiles.push(["Peak position", `${fmt(pm.metrics.peak_position_pct)}%`, `video est. ${fmt(ve.peak_position_pct)}%`]);
+      tiles.push(["Curve fullness", `${fmt(pm.metrics.force_ratio_pct)}%`, `video est. ${fmt(ve.force_ratio_pct)}%`]);
+    }
+    if (pm.pm5_power_w != null) tiles.push(["Power", `${fmt(pm.pm5_power_w)} W`, `video est. ${fmt(ve.power_w)} W (${pm.video_power_error_pct > 0 ? "+" : ""}${fmt(pm.video_power_error_pct)}%)`]);
+    if (pm.pm5_stroke_rate != null) tiles.push(["PM5 rate", `${fmt(pm.pm5_stroke_rate, 1)} spm`, `video ${fmt(ve.stroke_rate, 1)} spm`]);
+    tiles.forEach(([a, b, c]) => {
+      const d = document.createElement("div");
+      const s1 = document.createElement("span"); s1.textContent = a;
+      const s2 = document.createElement("b"); s2.textContent = b;
+      const s3 = document.createElement("small"); s3.textContent = c;
+      d.append(s1, s2, s3); box.appendChild(d);
+    });
+    box.hidden = !tiles.length;
+  }
+
+  $("#pm5-file").addEventListener("change", async () => {
+    const f = $("#pm5-file").files[0];
+    if (!f || !currentJob) return;
+    const fd = new FormData();
+    fd.append("file", f);
+    fd.append("units", $("#pm5-units").value);
+    $("#pm5-error").hidden = true;
+    try {
+      const r = await fetch(`/api/jobs/${currentJob}/pm5`, { method: "POST", body: fd });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.detail || "Couldn't read that PM5 file.");
+      renderResults(currentJob, j.result, true);
+    } catch (e) {
+      $("#pm5-error").textContent = e.message; $("#pm5-error").hidden = false;
+    } finally { $("#pm5-file").value = ""; }
+  });
+  $("#pm5-remove").addEventListener("click", async () => {
+    if (!currentJob) return;
+    const r = await fetch(`/api/jobs/${currentJob}/pm5`, { method: "DELETE" });
+    const j = await r.json();
+    if (r.ok) renderResults(currentJob, j.result, true);
+  });
+
+  // ---------- Tracking quality ----------
+  function renderQuality(q) {
+    const card = $("#quality-card");
+    if (!q) { card.hidden = true; return; }
+    card.hidden = false;
+    const g = $("#quality-grade");
+    g.textContent = q.grade; g.className = "quality-grade g-" + q.grade;
+    g.title = `Tracking score ${fmt(q.score)} / 100`;
+    $("#quality-summary").textContent = q.summary;
+    const cov = $("#coverage"); cov.innerHTML = "";
+    const names = { shoulder: "Shoulders", elbow: "Elbows", hands: "Hands", hip: "Hips", knee: "Knees", ankle: "Ankles" };
+    Object.entries(q.coverage_pct || {}).forEach(([k, v]) => {
+      const s = document.createElement("span"); if (v < 85) s.className = "low";
+      s.append(document.createTextNode(`${names[k] || k} `));
+      const b = document.createElement("b"); b.textContent = fmt(v) + "%"; s.appendChild(b);
+      cov.appendChild(s);
+    });
+    const ul = $("#quality-issues"); ul.innerHTML = "";
+    (q.issues || []).forEach(i => {
+      const li = document.createElement("li"); li.className = i.severity;
+      const b = document.createElement("b"); b.textContent = i.title;
+      const s = document.createElement("span"); s.textContent = i.fix;
+      li.append(b, s); ul.appendChild(li);
+    });
+  }
+
+  // ---------- History (this browser only) ----------
+  const HKEY = "strokesight.history.v1";
+  function loadHistory() { try { return JSON.parse(localStorage.getItem(HKEY)) || []; } catch (_) { return []; } }
+  function saveHistory(id, R) {
+    const h = loadHistory().filter(x => x.id !== id);
+    const prev = loadHistory().find(x => x.id === id);
+    h.unshift({
+      id, name: (prev && prev.name) || currentFile, when: (prev && prev.when) || Date.now(),
+      score: R.score.overall, rate: R.summary.stroke_rate, power: R.summary.power_w, grade: R.quality ? R.quality.grade : null,
+      demo: R.source === "synthetic",
+    });
+    try { localStorage.setItem(HKEY, JSON.stringify(h.slice(0, 30))); } catch (_) {}
+    renderHistory();
+  }
+  function renderHistory() {
+    const h = loadHistory();
+    $("#history").hidden = !h.length;
+    const ul = $("#history-list"); ul.innerHTML = "";
+    h.forEach(x => {
+      const li = document.createElement("li");
+      const a = document.createElement("a"); a.href = `?job=${encodeURIComponent(x.id)}`;
+      a.addEventListener("click", e => { e.preventDefault(); openJob(x.id); });
+      const n = document.createElement("span"); n.className = "h-name"; n.textContent = x.name;
+      const d = document.createElement("span"); d.className = "h-date"; d.textContent = new Date(x.when).toLocaleDateString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+      const m = document.createElement("span"); m.className = "h-meta"; m.textContent = `${fmt(x.rate, 1)} spm · ${fmt(x.power)} W${x.grade ? " · tracking " + x.grade : ""}`;
+      const s = document.createElement("span"); s.className = "h-score"; s.textContent = fmt(x.score);
+      a.append(n, d, m, s); li.appendChild(a); ul.appendChild(li);
+    });
+    const real = h.filter(x => !x.demo && x.score != null).reverse();
+    const tr = $("#history-trend"); tr.innerHTML = "";
+    if (real.length >= 2) {
+      tr.classList.add("chart", "chart-sm");
+      Charts.lineChart(tr, {
+        x: real.map((_, i) => i + 1), legend: false, yLabel: "Score", yDomain: [0, 100],
+        xFmt: v => "#" + v, xTipFmt: v => `Session ${v}`, yFmt: v => Math.round(v), yTipFmt: v => Math.round(v) + " / 100",
+        series: [{ name: "Score", y: real.map(x => x.score), color: C.s1, width: 2.2 }],
+      });
+    } else tr.className = "history-trend";
+  }
+  $("#history-clear").addEventListener("click", () => { localStorage.removeItem(HKEY); renderHistory(); });
+
+  async function openJob(id) {
+    try {
+      const r = await fetch(`/api/jobs/${encodeURIComponent(id)}`);
+      if (!r.ok) throw new Error("That analysis is no longer on the server.");
+      const j = await r.json();
+      if (j.status === "done" && j.result) {
+        const h = loadHistory().find(x => x.id === id);
+        currentFile = h ? h.name : null;
+        renderResults(id, j.result);
+      }
+      else if (j.status === "error") showError(j.error);
+      else { startProgress("Analyzing…"); poll(id); }
+    } catch (e) {
+      showError(e.message);
+      document.getElementById("analyze").scrollIntoView();
+    }
+  }
+
+  $("#copy-link").addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText(location.href); $("#copy-link").textContent = "Link copied"; }
+    catch (_) { $("#copy-link").textContent = "Copy failed"; }
+    setTimeout(() => { $("#copy-link").textContent = "Copy link"; }, 1800);
+  });
+  $("#print-report").addEventListener("click", () => window.print());
+
+  renderHistory();
+  const qJob = new URLSearchParams(location.search).get("job");
+  if (qJob && !qDemo) openJob(qJob);
 })();

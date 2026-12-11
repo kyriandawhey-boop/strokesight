@@ -70,9 +70,9 @@ PRIOR_CONC, PRIOR_CONC_SD = 2.85, 1.5
 PRIOR_SCALE_M = 0.002
 
 
-def _residual(p, n, fps, length, k, xo):
+def _residual(p, n, fps, length, k, xo, prior_scale=PRIOR_SCALE_M):
     r = _simulate(p, n, fps, length, k) - xo
-    prior = PRIOR_SCALE_M * np.array([(p[1] - PRIOR_PEAK) / PRIOR_PEAK_SD, (p[2] - PRIOR_CONC) / PRIOR_CONC_SD])
+    prior = prior_scale * np.array([(p[1] - PRIOR_PEAK) / PRIOR_PEAK_SD, (p[2] - PRIOR_CONC) / PRIOR_CONC_SD])
     return np.concatenate([r, prior])
 
 
@@ -102,18 +102,29 @@ def fit_typical_drive(x_obs: np.ndarray, fps: float, drag_factor: float) -> dict
 
     lb = [50, 0.12, 1.2, 0.3 * vmax / r, 0.02]
     ub = [3000, 0.85, 12, 1.3 * vmax / r, 0.4]
-    best = None
-    for peak0 in (0.3, 0.45, 0.6):
-        p0 = [400, peak0, 3.0, 0.8 * vmax / r, 0.1]
-        try:
-            sol = least_squares(lambda p: _residual(p, end, fps, length, k, xo), p0,
-                                bounds=(lb, ub), diff_step=1e-3, max_nfev=120)
-        except Exception:
-            continue
-        if best is None or sol.cost < best.cost:
-            best = sol
+    def solve(prior_scale, starts):
+        best = None
+        for p0 in starts:
+            try:
+                sol = least_squares(lambda p: _residual(p, end, fps, length, k, xo, prior_scale), p0,
+                                    bounds=(lb, ub), diff_step=1e-3, max_nfev=120)
+            except Exception:
+                continue
+            if best is None or sol.cost < best.cost:
+                best = sol
+        return best
+
+    best = solve(PRIOR_SCALE_M, [[400, pk, 3.0, 0.8 * vmax / r, 0.1] for pk in (0.3, 0.45, 0.6)])
     if best is None:
         return None
+    # Empirical Bayes: if the track is noisier than the prior assumed, the
+    # shape parameters are chasing noise. Re-weight the prior by the actual
+    # residual level and refit from the first solution.
+    rms0 = float(np.sqrt(np.mean((_simulate(best.x, end, fps, length, k) - xo) ** 2)))
+    if rms0 > PRIOR_SCALE_M:
+        refit = solve(2.0 * rms0, [best.x, [best.x[0], PRIOR_PEAK, PRIOR_CONC, best.x[3], best.x[4]]])
+        if refit is not None:
+            best = refit
     fpk, peak, conc, w0, t_take = best.x
     rms_mm = float(np.sqrt(np.mean((_simulate(best.x, end, fps, length, k) - xo) ** 2)) * 1000)
 

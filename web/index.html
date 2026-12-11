@@ -146,6 +146,13 @@
         </aside>
       </div>
 
+      <div class="card history-card" id="history" hidden>
+        <div class="card-head"><h3>Your recent analyses</h3><button type="button" class="btn btn-sm btn-link" id="history-clear">Clear</button></div>
+        <div class="history-trend" id="history-trend"></div>
+        <ul class="history-list" id="history-list"></ul>
+        <p class="muted small">Saved in this browser only.</p>
+      </div>
+
       <!-- PROGRESS -->
       <div class="card progress-card" id="progress" hidden>
         <div class="progress-head">
@@ -168,8 +175,20 @@
           <p class="muted" id="results-sub"></p>
         </div>
         <div class="results-actions">
-          <a class="btn btn-sm btn-ghost-dark" id="download-json" download>Download report (JSON)</a>
+          <button type="button" class="btn btn-sm btn-ghost-dark" id="copy-link">Copy link</button>
+          <button type="button" class="btn btn-sm btn-ghost-dark" id="print-report">Print / PDF</button>
+          <a class="btn btn-sm btn-ghost-dark" id="download-json" download>Download JSON</a>
           <a class="btn btn-sm btn-primary" href="#analyze">Analyze another</a>
+        </div>
+      </div>
+
+      <div class="card quality-card" id="quality-card">
+        <div class="quality-grade" id="quality-grade" aria-label="Tracking grade"></div>
+        <div class="quality-body">
+          <h3>How much to trust this analysis</h3>
+          <p id="quality-summary"></p>
+          <div class="coverage" id="coverage"></div>
+          <ul class="quality-issues" id="quality-issues"></ul>
         </div>
       </div>
 
@@ -196,11 +215,27 @@
       <div class="grid-2">
         <div class="card">
           <div class="card-head">
-            <h3>Force curve (estimated) vs ideal</h3>
+            <h3 id="force-title">Force curve (estimated) vs ideal</h3>
             <span class="badge" id="force-quality"></span>
           </div>
           <div class="chart" id="chart-force"></div>
-          <p class="chart-note">Handle force from catch to finish, fitted to your handle's motion with an erg physics model. Peak force is typically within ±20%; fine shape detail needs PM5 data.</p>
+          <p class="chart-note" id="force-note">Handle force from catch to finish, fitted to your handle's motion with an erg physics model. Power comes from an energy balance on the flywheel and is the most reliable number here; peak force is typically within ±20%, and fine shape detail needs PM5 data.</p>
+          <div class="pm5-box" id="pm5-box">
+            <div class="pm5-compare" id="pm5-compare" hidden></div>
+            <form id="pm5-form" class="pm5-form">
+              <label class="pm5-file">
+                <input type="file" id="pm5-file" accept=".csv,.txt,text/csv,text/plain" hidden>
+                <span class="btn btn-sm btn-ghost-dark">Add PM5 force data…</span>
+              </label>
+              <select id="pm5-units" aria-label="Force units">
+                <option value="lbf">lbf (PM5 native)</option>
+                <option value="N">newtons</option>
+              </select>
+              <button type="button" class="btn btn-sm btn-link" id="pm5-remove" hidden>Remove PM5 data</button>
+              <small class="muted">Force curves (one stroke per line) or a Concept2 Logbook stroke CSV from the same piece. The real curve replaces the estimate in your score.</small>
+            </form>
+            <p class="form-error" id="pm5-error" role="alert" hidden></p>
+          </div>
         </div>
         <div class="card">
           <div class="card-head"><h3>Drive sequencing: legs → back → arms</h3></div>
@@ -271,7 +306,7 @@
 
 <footer class="footer">
   <div class="wrap footer-inner">
-    <span>StrokeSight · v0.1 MVP</span>
+    <span>StrokeSight · v0.2</span>
     <span class="muted">Estimates from video. Not a substitute for a coach or force-sensor data.</span>
   </div>
 </footer>

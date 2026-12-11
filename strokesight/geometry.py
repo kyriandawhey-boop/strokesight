@@ -64,6 +64,7 @@ class Body:
     pixel_joints: dict[str, np.ndarray]  # smoothed pixel coords, for overlays
     calibration: Calibration
     valid: np.ndarray                    # (T,) bool, frame had real detections
+    joint_valid: dict[str, np.ndarray] = field(default_factory=dict)  # per joint: real (not interpolated)
 
     @property
     def n(self) -> int:
@@ -160,6 +161,37 @@ def _hampel(xy: np.ndarray, conf: np.ndarray, k: int = 4, n_sigma: float = 3.0) 
     return xy
 
 
+def _reject_ghosts(kp: np.ndarray, fps: float, scale_px: float) -> tuple[np.ndarray, int]:
+    """Blank out frames where the whole skeleton jumps somewhere else.
+
+    A coach walking past, or a second rower, can steal the detection for a
+    few frames. The rower's centre moves smoothly (the hip travels well under
+    one torso length in half a second), so a frame whose centre sits far
+    from the rolling median of its neighbours belongs to someone else.
+    """
+    from .pose import ROWING_JOINTS
+
+    c = np.nan_to_num(kp[:, ROWING_JOINTS, 2], nan=0.0)
+    w = c + 1e-6
+    xy = np.nan_to_num(kp[:, ROWING_JOINTS, :2])
+    ok = (c > 0.2).sum(axis=1) >= 4
+    centre = np.full((len(kp), 2), np.nan)
+    centre[ok] = (xy[ok] * w[ok, :, None]).sum(axis=1) / w[ok].sum(axis=1, keepdims=True)
+    half = max(3, int(round(0.4 * fps)))
+    kp = kp.copy()
+    n_bad = 0
+    for i in np.flatnonzero(ok):
+        lo, hi = max(0, i - half), min(len(kp), i + half + 1)
+        win = centre[lo:hi]
+        win = win[np.isfinite(win).all(axis=1)]
+        if len(win) < 5:
+            continue
+        if np.linalg.norm(centre[i] - np.median(win, axis=0)) > 0.9 * scale_px:
+            kp[i, :, 2] = 0.0
+            n_bad += 1
+    return kp, n_bad
+
+
 def build_body(
     track: PoseTrack,
     rower_height_m: float = 1.80,
@@ -176,17 +208,22 @@ def build_body(
     notes: list[str] = []
 
     pix: dict[str, np.ndarray] = {}
+    jvalid: dict[str, np.ndarray] = {}
     valid_any = np.zeros(len(kp), dtype=bool)
     conf_used = []
     # Body scale in pixels (median shoulder-hip distance) for gating.
     sh_hip = np.linalg.norm(kp[:, LM[p + "shoulder"], :2] - kp[:, LM[p + "hip"], :2], axis=1)
     scale_px = float(np.nanmedian(sh_hip)) if np.isfinite(sh_hip).any() else 100.0
+    kp, n_ghost = _reject_ghosts(kp, fps, scale_px)
+    if n_ghost > 0.01 * len(kp):
+        notes.append(f"Ignored {n_ghost} frames where the detector jumped to someone else in the shot.")
     for j in JOINTS:
         xy, c = _fuse_sides(kp[:, LM[p + j]], kp[:, LM[o + j]], scale_px)
         xy = _hampel(xy, c, k=max(3, int(round(fps * 0.12))), n_sigma=3.0)
         fc = handle_cutoff_hz if j == "wrist" else cutoff_hz
         cleaned, good = _clean_series(xy, c, fps, fc)
         pix[j] = cleaned
+        jvalid[j] = good
         if j in ("shoulder", "wrist", "hip", "knee", "ankle"):
             valid_any |= good
             conf_used.append(float(np.mean(c)))
@@ -279,4 +316,5 @@ def build_body(
         confidence=float(np.mean(conf_used)) if conf_used else 0.0,
         notes=notes,
     )
-    return Body(fps=fps, joints=world, pixel_joints=pix, calibration=cal, valid=valid_any)
+    return Body(fps=fps, joints=world, pixel_joints=pix, calibration=cal, valid=valid_any,
+                joint_valid=jvalid)
