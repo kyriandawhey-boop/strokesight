@@ -21,7 +21,7 @@ def clean():
 
 
 @pytest.mark.parametrize("name", ["wrist-dropouts", "lost-frames", "ghosts", "idle-start",
-                                  "facing-left", "small-in-frame", "everything"])
+                                  "facing-left", "camera-pan", "small-in-frame", "everything"])
 def test_metrics_survive_detector_failures(clean, name):
     r = run_scenario(BY_NAME[name])
     assert "error" not in r, r.get("error")
@@ -84,3 +84,34 @@ def test_pm5_merge_rescores(tmp_path):
     assert "video_peak_error_pct" in pm
     assert out["typical"]["metrics"]["peak_position_pct"] == pm["metrics"]["peak_position_pct"]
     json.dumps(out)  # stays JSON-serialisable
+
+
+def test_camera_pan_is_compensated():
+    from strokesight.degrade import apply, camera_pan
+    track, _ = synthetic_track(DEMO_PRESETS["good"], seconds=20)
+    still = build_body(track)
+    panned = build_body(apply(track, [camera_pan]))
+    assert any("camera moved" in n for n in panned.calibration.notes)
+    assert not any("camera moved" in n for n in still.calibration.notes)
+    # Seat travel relative to the feet survives the pan (uncompensated, the
+    # drift more than doubles it and halves the detected stroke rate).
+    hip_still, hip_pan = still.joints["hip"][:, 0], panned.joints["hip"][:, 0]
+    assert np.ptp(hip_pan) < 1.2 * np.ptp(hip_still)
+
+
+def test_angled_view_is_flagged_and_capped():
+    from strokesight.degrade import angled_view, apply
+    track, _ = synthetic_track(DEMO_PRESETS["good"], seconds=20)
+    side = build_body(track)
+    assert side.calibration.view_angle_deg < 20
+    q_side = assess(track, side, None)
+    assert q_side["side_view"] is True
+
+    bad = apply(track, [angled_view])
+    body = build_body(bad)
+    assert body.calibration.view_angle_deg > 40
+    q = assess(bad, body, None)
+    assert q["side_view"] is False
+    assert q["grade"] in ("C", "D")
+    assert q["issues"][0]["severity"] == "high"
+    assert "side view" in q["issues"][0]["title"]

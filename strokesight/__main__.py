@@ -31,7 +31,7 @@ from .pipeline import Options, _clean, analyze_video  # noqa: E402
 
 VIDEO_EXT = {".mp4", ".mov", ".m4v", ".avi", ".mkv", ".webm"}
 SUMMARY_COLS = [
-    "file", "status", "seconds", "tracking_grade", "tracking_score", "strokes", "score", "grade",
+    "file", "status", "seconds", "tracking_grade", "tracking_score", "view_angle_deg", "strokes", "score", "grade",
     "stroke_rate", "ratio", "stroke_length", "power_w", "peak_force", "catch_trunk_deg", "finish_trunk_deg",
     "pm5_power_w", "video_power_error_pct", "video_peak_error_pct", "error",
 ]
@@ -80,6 +80,7 @@ def run_one(video: Path, out_dir: Path, opts: Options, pm5_path: Path | None, pm
         pm = res.get("pm5", {})
         row.update({
             "status": "ok", "tracking_grade": q.get("grade"), "tracking_score": q.get("score"),
+            "view_angle_deg": q.get("view_angle_deg"),
             "strokes": s.get("strokes_used"), "score": res["score"].get("overall"), "grade": res["score"].get("grade"),
             "stroke_rate": s.get("stroke_rate"), "ratio": s.get("ratio"), "stroke_length": s.get("stroke_length"),
             "power_w": pm.get("video_estimate", {}).get("power_w", s.get("power_w")),

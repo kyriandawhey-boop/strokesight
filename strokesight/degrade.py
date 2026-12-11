@@ -117,6 +117,35 @@ def trim(kp, fps, rng, start_s: float = 0.7, end_s: float = 0.9):
     return kp[a:b].copy()
 
 
+def camera_pan(kp, fps, rng, amp_frac: float = 0.8, period_s: float = 9.0):
+    """Slow camera drift, like a hand-held phone or a dolly shot in stock footage.
+
+    Every keypoint shifts by the same slowly varying offset (up to ~0.8 torso
+    lengths sideways and a third of that vertically).
+    """
+    kp = kp.copy()
+    s = _body_scale(kp)
+    t = np.arange(len(kp)) / fps
+    dx = amp_frac * s * np.sin(2 * np.pi * t / period_s)
+    dy = 0.3 * amp_frac * s * np.sin(2 * np.pi * t / (1.7 * period_s) + 1.0)
+    kp[:, :, 0] += dx[:, None]
+    kp[:, :, 1] += dy[:, None]
+    return kp
+
+
+def angled_view(kp, fps, rng, width_frac: float = 0.55):
+    """Camera swung round toward the front: the far shoulder and hip separate
+    from the near ones, as in three-quarter stock shots."""
+    kp = kp.copy()
+    s = _body_scale(kp)
+    for near, far in ((LM["l_shoulder"], LM["r_shoulder"]), (LM["l_hip"], LM["r_hip"])):
+        frac = width_frac if near == LM["l_shoulder"] else width_frac * 0.65
+        kp[:, far, 0] = kp[:, near, 0] - frac * s
+        kp[:, far, 2] = np.maximum(kp[:, far, 2], 0.8)
+        kp[:, near, 2] = np.maximum(kp[:, near, 2], 0.8)
+    return kp
+
+
 Failure = Callable[[np.ndarray, float, np.random.Generator], np.ndarray]
 
 
@@ -154,6 +183,7 @@ SCENARIOS: list[Scenario] = [
     Scenario("60fps", "60 fps slow-mo capable phone", track_kw={"fps": 60.0}),
     Scenario("small-in-frame", "Rower only ~1/3 of frame height, noisier",
              [lambda k, f, r: jitter(k, f, r, 0.02)], track_kw={"px_scale": 0.45}),
+    Scenario("camera-pan", "Hand-held camera drifting sideways and up/down", [camera_pan]),
     Scenario("short-clip", "Only ~10 s of rowing", seconds=10.0),
     Scenario("everything", "All of the above failure modes at once",
              [lambda k, f, r: jitter(k, f, r, 0.012), lr_swaps, wrist_dropouts, lost_frames, ghosts,

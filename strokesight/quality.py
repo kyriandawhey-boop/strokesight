@@ -12,6 +12,11 @@ import numpy as np
 
 from .pose import LM, PoseTrack
 
+# Camera angle away from side on (degrees) where results stop being trustworthy.
+VIEW_MEDIUM_DEG = 25.0
+VIEW_HIGH_DEG = 35.0
+VIEW_POOR_DEG = 40.0
+
 KEY_JOINTS = {
     "shoulder": ("l_shoulder", "r_shoulder"),
     "elbow": ("l_elbow", "r_elbow"),
@@ -74,12 +79,25 @@ def assess(track: PoseTrack, body=None, strokes=None) -> dict:
         add("medium", f"The video is {track.fps:.0f} fps.",
             "Record at 30 or 60 fps. Higher frame rates give much better catch timing and force-curve detail.")
 
+    view = None
+    if body is not None:
+        view = body.calibration.view_angle_deg
+    else:
+        from .geometry import estimate_view_angle
+        view = estimate_view_angle(kp)
+    view_issue = view is not None and view > VIEW_MEDIUM_DEG
+    if view_issue:
+        add("high" if view > VIEW_HIGH_DEG else "medium",
+            f"This isn't a side view: the camera is about {view:.0f} degrees round from side on.",
+            "Put the camera level with the seat, square to the side of the erg, so you see one shoulder and one "
+            "hip. From an angle the body lean, stroke length and force numbers are distorted.")
+
     if body is not None:
         cal = body.calibration
         if abs(cal.rail_angle_deg) > 6:
             add("low", f"The camera was tilted about {abs(cal.rail_angle_deg):.0f} degrees.",
                 "It was corrected, but a level camera (or a phone on a tripod) gives cleaner angles.")
-        if cal.x_foreshortening < 0.9:
+        if cal.x_foreshortening < 0.9 and not view_issue:
             ang = float(np.degrees(np.arccos(cal.x_foreshortening)))
             add("medium" if ang > 30 else "low", f"The camera was about {ang:.0f} degrees off square to the erg.",
                 "Place the camera level with the seat, pointing straight across at the middle of the slide.")
@@ -99,6 +117,12 @@ def assess(track: PoseTrack, body=None, strokes=None) -> dict:
     pen = sum({"high": 20, "medium": 8, "low": 3}[i["severity"]] for i in issues)
     tracking_score = float(np.clip(cov_score - pen, 0, 100))
     grade = "A" if tracking_score >= 85 else "B" if tracking_score >= 70 else "C" if tracking_score >= 50 else "D"
+    # Clean keypoints from the wrong angle still give wrong numbers, so the
+    # camera angle caps the grade however well the joints were tracked.
+    if view is not None and view > VIEW_POOR_DEG:
+        grade, tracking_score = "D", min(tracking_score, 45.0)
+    elif view is not None and view > VIEW_HIGH_DEG and grade in ("A", "B"):
+        grade, tracking_score = "C", min(tracking_score, 65.0)
     order = {"high": 0, "medium": 1, "low": 2}
     issues.sort(key=lambda i: order[i["severity"]])
     return {
@@ -108,6 +132,8 @@ def assess(track: PoseTrack, body=None, strokes=None) -> dict:
         "detected_pct": round(100 * detected, 1),
         "coverage_pct": coverage,
         "rower_size_pct": round(100 * size_frac, 1),
+        "view_angle_deg": None if view is None else round(view, 1),
+        "side_view": None if view is None else bool(view <= VIEW_HIGH_DEG),
         "strokes_found": n_strokes,
         "strokes_used": used,
         "issues": issues,

@@ -36,7 +36,7 @@ python -m strokesight clip.mp4 --pm5 clip_forcecurves.csv        # with PM5 data
 python -m strokesight clips/ --out runs/ --no-video              # a whole folder -> runs/summary.csv
 ```
 
-For a folder, PM5 files named `<clip>_pm5.csv` are picked up automatically and per-clip heights can go in `heights.csv`. See [docs/COLLECTING_CLIPS.md](docs/COLLECTING_CLIPS.md) for how to film and organise clips for calibration.
+For a folder, PM5 files named `<clip>_pm5.csv` are picked up automatically and per-clip heights can go in `heights.csv`. See [docs/COLLECTING_CLIPS.md](docs/COLLECTING_CLIPS.md) for how to film and organise clips for calibration. Results from the first test on real stock footage, and how to re-run it (`scripts/fetch_real_clips.sh`), are in [docs/REAL_FOOTAGE.md](docs/REAL_FOOTAGE.md).
 
 ## Stress test
 

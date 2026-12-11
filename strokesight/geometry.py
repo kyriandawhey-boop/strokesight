@@ -41,6 +41,7 @@ class Calibration:
     method: str
     confidence: float         # mean keypoint confidence on the chosen side
     notes: list[str] = field(default_factory=list)
+    view_angle_deg: float | None = None  # how far the camera is turned away from a pure side view
 
     def to_dict(self) -> dict:
         return {
@@ -51,6 +52,7 @@ class Calibration:
             "x_foreshortening": round(self.x_foreshortening, 3),
             "method": self.method,
             "confidence": round(self.confidence, 3),
+            "view_angle_deg": None if self.view_angle_deg is None else round(self.view_angle_deg, 1),
             "notes": self.notes,
         }
 
@@ -81,6 +83,62 @@ def _choose_side(kp: np.ndarray) -> str:
     cl = np.nanmean(kp[:, left, 2])
     cr = np.nanmean(kp[:, right, 2])
     return "left" if cl >= cr else "right"
+
+
+# Apparent left-right width over shoulder-to-hip length when the camera faces
+# the rower square on. Measured on real clips with MediaPipe's landmarks
+# (which sit wider than the joint centres), not taken from anthropometry.
+FRONT_SHOULDER_WIDTH = 0.85
+FRONT_HIP_WIDTH = 0.55
+
+
+def estimate_view_angle(kp: np.ndarray, min_conf: float = 0.3) -> float | None:
+    """Degrees between the camera axis and a pure side view (0 = side on, 90 = head on).
+
+    From the side the two shoulders (and the two hips) sit almost on top of
+    each other. As the camera swings round toward the front or back of the
+    erg they separate, by roughly sin(angle) times the body's width. This
+    does not depend on leg positions, so it still works when the catch/finish
+    based foreshortening check below can't run, and it catches stock-style
+    three-quarter shots that would otherwise be graded as clean tracking.
+    """
+    idx = [LM["l_shoulder"], LM["r_shoulder"], LM["l_hip"], LM["r_hip"]]
+    c = np.nan_to_num(kp[:, idx, 2], nan=0.0)
+    ok = (c >= min_conf).all(axis=1) & np.isfinite(kp[:, idx, :2]).all(axis=(1, 2))
+    if ok.sum() < 10:
+        # The far side is hidden most of the time, which only happens side on.
+        return 0.0 if len(kp) else None
+    k = kp[ok]
+    ls, rs, lh, rh = (k[:, i, :2] for i in idx)
+    torso = np.linalg.norm((ls + rs) / 2 - (lh + rh) / 2, axis=1)
+    good = torso > 1
+    if good.sum() < 10:
+        return None
+    sh = float(np.median(np.linalg.norm(ls - rs, axis=1)[good] / torso[good]))
+    hp = float(np.median(np.linalg.norm(lh - rh, axis=1)[good] / torso[good]))
+    a_sh = np.degrees(np.arcsin(np.clip(sh / FRONT_SHOULDER_WIDTH, 0, 1)))
+    a_hp = np.degrees(np.arcsin(np.clip(hp / FRONT_HIP_WIDTH, 0, 1)))
+    return float((a_sh + a_hp) / 2)
+
+
+def _camera_drift(ankle_px: np.ndarray, fps: float, scale_px: float) -> np.ndarray | None:
+    """Slow camera movement (pans, a hand-held phone drifting), in pixels per frame.
+
+    The feet are strapped to the footplate, so in a still shot the ankle only
+    wobbles a little with each stroke. A slow drift of the ankle means the
+    camera moved. A running median over about two strokes removes the
+    per-stroke wobble and keeps the drift. Returns None when the camera was
+    steady, so steady clips are not touched.
+    """
+    if len(ankle_px) < fps:
+        return None
+    k = max(3, int(round(2.5 * fps)) | 1)
+    med = median_filter(ankle_px, size=(k, 1), mode="nearest")
+    drift = med - np.median(med, axis=0)
+    spread = np.linalg.norm(np.percentile(drift, 95, axis=0) - np.percentile(drift, 5, axis=0))
+    if spread < 0.12 * scale_px:
+        return None
+    return drift
 
 
 def _clean_series(xy: np.ndarray, conf: np.ndarray, fps: float, cutoff_hz: float, min_conf: float = 0.35) -> tuple[np.ndarray, np.ndarray]:
@@ -231,8 +289,15 @@ def build_body(
     if any(not np.isfinite(pix[j]).all() for j in ("shoulder", "wrist", "hip", "knee", "ankle")):
         raise ValueError("Could not find the rower's body reliably. Film from the side with the whole body in frame.")
 
+    # Camera movement: measure everything relative to the feet.
+    drift = _camera_drift(pix["ankle"], fps, scale_px)
+    rel = pix
+    if drift is not None:
+        rel = {j: v - drift for j, v in pix.items()}
+        notes.append("The camera moved during the clip; positions were measured relative to the rower's feet.")
+
     # Image coords have y down; switch to y up.
-    pts = {j: np.column_stack([v[:, 0], -v[:, 1]]) for j, v in pix.items()}
+    pts = {j: np.column_stack([v[:, 0], -v[:, 1]]) for j, v in rel.items()}
 
     # --- Rail alignment from the hip path (PCA) -------------------------
     hip = pts["hip"]
@@ -306,6 +371,11 @@ def build_body(
     origin = np.array([np.median(pts["ankle"][:, 0]), np.median(pts["ankle"][:, 1])])
     world = {j: (v - origin) * m_per_px for j, v in pts.items()}
 
+    view = estimate_view_angle(track.keypoints)
+    if view is not None and view > 35:
+        notes.append(f"This doesn't look like a side view (camera about {view:.0f}° round from side on). "
+                     "Body angles and handle distances will be off.")
+
     cal = Calibration(
         side=side,
         rail_angle_deg=angle,
@@ -315,6 +385,7 @@ def build_body(
         method=method,
         confidence=float(np.mean(conf_used)) if conf_used else 0.0,
         notes=notes,
+        view_angle_deg=view,
     )
     return Body(fps=fps, joints=world, pixel_joints=pix, calibration=cal, valid=valid_any,
                 joint_valid=jvalid)
