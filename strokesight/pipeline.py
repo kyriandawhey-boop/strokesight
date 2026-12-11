@@ -13,6 +13,7 @@ from . import __version__
 from .analysis import N_NORM, analyze_body
 from .geometry import build_body
 from .pose import PoseEstimator, PoseTrack, iter_frames
+from .quality import assess
 from .reference import DEFAULT_DRAG_FACTOR, IDEAL
 from .render import draw_overlay, phase_array, write_video
 from .scoring import score
@@ -56,9 +57,11 @@ def analyze_track(track: PoseTrack, opts: Options, out_dir: Path, progress: Prog
     progress("Segmenting strokes & fitting force model", 0.0)
     sig, strokes, typ = analyze_body(body, opts.drag_factor)
     if not strokes or typ is None:
+        q = assess(track, body, strokes)
+        tips = " ".join(i["fix"] for i in q["issues"][:2])
         raise ValueError(
             "No complete strokes were found. Make sure the clip shows at least 3 full strokes, "
-            "filmed from the side with the rower's whole body and the handle in view."
+            "filmed from the side with the rower's whole body and the handle in view." + (f" {tips}" if tips else "")
         )
     progress("Segmenting strokes & fitting force model", 1.0)
 
@@ -119,6 +122,7 @@ def analyze_track(track: PoseTrack, opts: Options, out_dir: Path, progress: Prog
         "annotated_video": video_name,
         "settings": {"rower_height_m": opts.rower_height_m, "drag_factor": opts.drag_factor},
         "calibration": body.calibration.to_dict(),
+        "quality": assess(track, body, strokes),
         "summary": {
             "strokes_detected": len(strokes),
             "strokes_used": typ["n_strokes"],

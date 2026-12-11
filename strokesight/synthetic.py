@@ -267,10 +267,11 @@ def project(world: dict[str, np.ndarray], width: int, height: int, px_per_m: flo
 
 def synthetic_track(params: RowerParams | None = None, seconds: float = 20.0, fps: float = 30.0,
                     width: int = 1280, height: int = 720, roll_deg: float = 2.0, x_scale: float = 0.94,
-                    seed: int = 7) -> tuple[PoseTrack, dict]:
+                    seed: int = 7, facing_right: bool = True, px_scale: float = 1.0) -> tuple[PoseTrack, dict]:
     params = params or RowerParams()
     world = simulate_world(params, seconds, fps, seed)
-    kp = project(world, width, height, px_per_m=height / 2.6, roll_deg=roll_deg, x_scale=x_scale, seed=seed)
+    kp = project(world, width, height, px_per_m=height / 2.6 * px_scale, roll_deg=roll_deg, x_scale=x_scale,
+                 facing_right=facing_right, seed=seed)
     return PoseTrack(keypoints=kp, fps=fps, width=width, height=height, source="synthetic"), world
 
 

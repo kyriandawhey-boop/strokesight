@@ -43,9 +43,29 @@ Forward model (air-braked erg, Concept2 constants: I = 0.1001 kg·m², effective
 - **Loaded drive**: `I dω/dt = F(s)·r − kω²`, handle speed `v = ωr`, where `s` is normalised handle position.
 - `F(s) = F_peak · shape(s; peak, concentration)` with `shape = (s+0.02)^(peak·c) (1−s+0.01)^((1−peak)·c)` normalised to 1.
 
-Unknowns: F_peak, peak, c, ω at the catch, t_take. They're fitted by bounded least squares (3 starting points) to the observed handle displacement up to where the handle starts to slow for the finish (the clutch disengages there). A weak Gaussian prior centres the shape on the reference template (peak 0.40 ± 0.12, c 2.85 ± 1.5, weighted so 2 mm of position error equals one prior SD), so the data must clearly demand a different shape before the estimate moves. Work = ∫F dx, power = work / stroke period, pace = 500·(2.8/P)^(1/3) s per 500 m (Concept2's formula).
+Unknowns: F_peak, peak, c, ω at the catch, t_take. They're fitted by bounded least squares (3 starting points) to the observed handle displacement up to where the handle starts to slow for the finish (the clutch disengages there). A Gaussian prior centres the shape on the reference template (peak 0.40 ± 0.12, c 2.85 ± 1.5). Its weight starts at "2 mm of position error equals one prior SD", and if the first fit leaves more residual than that, the fit is redone with the prior scaled to twice the actual residual (empirical Bayes). Noisy tracks therefore lean on the template instead of chasing noise.
 
-On the simulated rower the fit recovers peak force within about 15–20%. The peak location is only weakly identifiable from 30 fps video, so the three force-shape metrics carry half weight and are labelled "est." in the UI.
+**Averaging the drives.** Each stroke's handle displacement is normalised to its own length (0 at the catch, 1 at the finish) and resampled to a common grid. Samples where the hands weren't actually tracked (gap-filled by interpolation, plus one frame either side) are left out, and the typical drive is the mean of the tracked samples at each point. Gaps land at different phases in different strokes, so the whole drive stays covered without the straight-line gap fills that would look like changes of handle speed.
+
+**Magnitude from an energy balance.** The fit leans on handle acceleration, which is the noisiest thing video gives. So the size of the curve comes from a second, more robust route: at steady state the work per stroke equals what air drag takes out of the flywheel, P = k·ω̄³, and the cycle-mean flywheel speed is ω̄ ≈ C·v_peak / r, where v_peak is the peak handle speed (one derivative, taken as the max of a 0.2 s Savitzky–Golay fit so single-frame wobble doesn't inflate it). C = 0.89 ± 0.02 across stroke rates 14–48 and peak forces 180–850 N in the simulator, about ±7% in power. The fitted curve is scaled to that power; the fit itself only sets the shape. If the two disagree by more than 30–40%, the force quality is downgraded. Power = k·ω̄³, pace = 500·(2.8/P)^(1/3) s per 500 m (Concept2's formula).
+
+On the simulated rower, across the 15 detector-failure scenarios in `python -m strokesight.stress`, peak force lands within about 10% of the true value (worst case +10%) and power within about 10%. The peak location is only weakly identifiable from 30 fps video, so the three force-shape metrics carry half weight and are labelled "est." in the UI, or "PM5" when real data is attached.
+
+## 4b. Robustness to real detector failures (`degrade.py`, `stress.py`)
+
+Real pose output on erg footage fails in a few recurring ways, and `degrade.py` reproduces each on the simulated rower: keypoint jitter, left/right label swaps, hands lost over the knees, lost frames, a bystander stealing the detection ("ghosts"), an idle lead-in, clips cut mid-stroke, a rower facing left, a camera 30° off square, 25 and 60 fps, a rower small in the frame, short clips, and all of these at once. `python -m strokesight.stress` prints how far each headline metric moves from the clean run, plus the simulator's true force and power. Defences that came out of it:
+
+- **Ghost rejection** (`geometry._reject_ghosts`): the rower's centre moves smoothly, so a frame whose skeleton centre sits more than 0.9 torso lengths from the rolling 0.8 s median belongs to someone else and is blanked before cleaning.
+- **Gap-aware typical drive** (above).
+- **Outlier scoring that never resets**: each stroke gets an anomaly score (robust z on rate, length and drive time with a 3%-of-median floor on the spread, a penalty for an odd handle-speed curve, and a large penalty if the catch or finish fell inside a hand-tracking gap longer than 0.1 s). At least half the strokes, the most typical ones, are always kept. The old rule reset everything to "keep" when more than half were flagged, which let bad strokes back in.
+
+## 4c. Capture quality (`quality.py`)
+
+Every result carries a tracking grade (A to D) with per-joint coverage, so the rower knows how far to trust the numbers. It checks the share of frames with a detection, hand and leg coverage, the rower's size in the frame, limbs leaving the frame, frame rate, camera tilt and off-square angle, stroke count and the share of strokes dropped as outliers. Each problem comes with a concrete fix for next time ("film from the handle side at handle height", "move the camera to 3–4 m", ...).
+
+## 4d. PM5 data (`pm5.py`)
+
+Rowers can attach PM5 data from the same piece. Accepted: one force curve per line (PM5 force-curve values in lbf, or newtons), a CSV with a force-curve column, or a Concept2 Logbook stroke-data CSV (watts and rate, no curves). Curves are outlier-filtered and averaged like the video strokes, then (a) replace the video estimate for peak position, fullness and match-to-ideal, (b) are drawn next to the video estimate, and (c) produce `video_peak_error_pct` / `video_power_error_pct`. Those error columns, collected over real clips with `python -m strokesight <folder>`, are how C, the prior and the thresholds get calibrated.
 
 ## 5. The ideal stroke and scoring (`reference.py`, `scoring.py`)
 

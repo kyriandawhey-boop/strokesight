@@ -5,3 +5,5 @@ venv/
 data/
 models/*.task
 .pytest_cache/
+runs/
+clips/

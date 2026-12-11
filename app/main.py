@@ -33,7 +33,7 @@ STAGES = [
     "Rendering annotated video",
 ]
 
-app = FastAPI(title="StrokeSight", version="0.1.0")
+app = FastAPI(title="StrokeSight", version="0.2.0")
 executor = ThreadPoolExecutor(max_workers=1)
 jobs: dict[str, dict] = {}
 lock = threading.Lock()
@@ -110,6 +110,8 @@ def demo(req: DemoRequest):
 
 @app.get("/api/jobs/{job_id}")
 def job_status(job_id: str):
+    if not job_id.isalnum():
+        raise HTTPException(404, "Job not found")
     job = jobs.get(job_id)
     res_path = DATA / job_id / "result.json"
     if job is None and res_path.exists():
@@ -124,6 +126,8 @@ def job_status(job_id: str):
 
 @app.get("/api/jobs/{job_id}/video")
 def job_video(job_id: str):
+    if not job_id.isalnum():
+        raise HTTPException(404, "Job not found")
     p = DATA / job_id / "annotated.mp4"
     if not p.exists():
         raise HTTPException(404, "No annotated video for this job")
@@ -132,10 +136,58 @@ def job_video(job_id: str):
 
 @app.get("/api/jobs/{job_id}/report.json")
 def job_report(job_id: str):
+    if not job_id.isalnum():
+        raise HTTPException(404, "Job not found")
     p = DATA / job_id / "result.json"
     if not p.exists():
         raise HTTPException(404, "No report yet")
     return FileResponse(p, media_type="application/json", filename=f"strokesight-{job_id}.json")
+
+
+MAX_PM5_KB = 2048
+
+
+@app.post("/api/jobs/{job_id}/pm5")
+async def attach_pm5(job_id: str, file: UploadFile = File(...), units: str = Form("lbf")):
+    """Attach PM5 force curves / stroke data to a finished analysis and re-score."""
+    from strokesight.pm5 import merge_into_result, parse
+
+    if not job_id.isalnum():
+        raise HTTPException(404, "Job not found")
+    res_path = DATA / job_id / "result.json"
+    if not res_path.exists():
+        raise HTTPException(404, "No finished analysis for this job")
+    raw = await file.read(MAX_PM5_KB * 1024 + 1)
+    if len(raw) > MAX_PM5_KB * 1024:
+        raise HTTPException(413, f"PM5 file is larger than {MAX_PM5_KB // 1024} MB.")
+    if units not in ("lbf", "N"):
+        raise HTTPException(400, "Units must be lbf or N.")
+    # Always merge into the original video-only result, so re-uploads don't stack.
+    base_path = DATA / job_id / "result_video.json"
+    if not base_path.exists():
+        shutil.copy(res_path, base_path)
+    try:
+        pm5 = parse(raw.decode("utf-8", errors="replace"), units)
+        result = merge_into_result(json.loads(base_path.read_text()), pm5)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    from strokesight.pipeline import _clean
+    result = _clean(result)
+    res_path.write_text(json.dumps(result))
+    return {"ok": True, "result": result}
+
+
+@app.delete("/api/jobs/{job_id}/pm5")
+def detach_pm5(job_id: str):
+    if not job_id.isalnum():
+        raise HTTPException(404, "Job not found")
+    base_path = DATA / job_id / "result_video.json"
+    res_path = DATA / job_id / "result.json"
+    if base_path.exists():
+        shutil.copy(base_path, res_path)
+    if not res_path.exists():
+        raise HTTPException(404, "No finished analysis for this job")
+    return {"ok": True, "result": json.loads(res_path.read_text())}
 
 
 @app.get("/api/health")
