@@ -21,9 +21,25 @@
     return out;
   }
 
+  const REDUCED = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
   function lineChart(container, opts) {
+    // Lines draw themselves in the first time the chart scrolls into view.
+    const firstTime = !container._seen && !REDUCED;
+    container._anim = firstTime;
     const draw = () => render(container, opts);
     draw();
+    if (firstTime) {
+      if (container._io) container._io.disconnect();
+      container._io = new IntersectionObserver((ents) => {
+        if (!ents[0].isIntersecting) return;
+        container._seen = true;
+        const s = container.querySelector("svg");
+        if (s) { s.getBoundingClientRect(); s.classList.add("in"); }
+        container._io.disconnect();
+      }, { threshold: 0.35 });
+      container._io.observe(container);
+    }
     if (!container._ro) {
       container._ro = new ResizeObserver(() => draw());
       container._ro.observe(container);
@@ -61,6 +77,7 @@
     const m = { l: 48, r: 14, t: 8, b: o.xLabel ? 38 : 24 };
     const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": o.ariaLabel || "chart" }, container);
     const iw = W - m.l - m.r, ih = H - m.t - m.b;
+    if (container._anim) { svg.classList.add("pre"); if (container._seen) svg.classList.add("in"); }
 
     const x = o.x;
     const xd = o.xDomain || [Math.min(...x), Math.max(...x)];
@@ -124,7 +141,7 @@
         let d = "";
         x.forEach((xv, i) => { d += (i ? "L" : "M") + sx(xv) + "," + sy(s.band.hi[i]); });
         for (let i = x.length - 1; i >= 0; i--) d += "L" + sx(x[i]) + "," + sy(s.band.lo[i]);
-        el("path", { d: d + "Z", fill: s.color, opacity: 0.14 }, svg);
+        el("path", { d: d + "Z", fill: s.color, opacity: 0.14, class: "fade" }, svg);
       }
       let d = "", started = false;
       x.forEach((xv, i) => {
@@ -134,9 +151,10 @@
         started = true;
       });
       if (s.area) {
-        el("path", { d: d + `L${sx(x[x.length - 1])},${sy(Math.max(yd[0], 0))}L${sx(x[0])},${sy(Math.max(yd[0], 0))}Z`, fill: s.color, opacity: 0.1 }, svg);
+        el("path", { d: d + `L${sx(x[x.length - 1])},${sy(Math.max(yd[0], 0))}L${sx(x[0])},${sy(Math.max(yd[0], 0))}Z`, fill: s.color, opacity: 0.1, class: "fade" }, svg);
       }
-      el("path", { d, fill: "none", stroke: s.color, "stroke-width": s.width || 2, "stroke-dasharray": s.dash ? "6 5" : "none", "stroke-linejoin": "round", "stroke-linecap": "round" }, svg);
+      const line = el("path", { d, fill: "none", stroke: s.color, "stroke-width": s.width || 2, "stroke-dasharray": s.dash ? "6 5" : "none", "stroke-linejoin": "round", "stroke-linecap": "round" }, svg);
+      if (!s.dash && !s.segments && d) { line.style.setProperty("--len", Math.ceil(line.getTotalLength() + 2)); line.classList.add("draw"); }
       if (s.segments) {
         // colour segments of a single line (e.g. drive/recovery)
         s.segments.forEach(seg => {
@@ -148,9 +166,9 @@
     });
     // markers
     (o.markers || []).forEach(mk => {
-      el("circle", { cx: sx(mk.x), cy: sy(mk.y), r: 5, fill: mk.color, stroke: "#fff", "stroke-width": 2 }, svg);
+      el("circle", { cx: sx(mk.x), cy: sy(mk.y), r: 5, fill: mk.color, stroke: "#fff", "stroke-width": 2, class: "fade pop" }, svg);
       if (mk.label) {
-        const t = el("text", { x: sx(mk.x) + 8, y: sy(mk.y) - 8, fill: "#16202e", "font-size": 11, "font-weight": 600 }, svg);
+        const t = el("text", { x: sx(mk.x) + 8, y: sy(mk.y) - 8, fill: "#16202e", "font-size": 11, "font-weight": 600, class: "fade pop" }, svg);
         t.textContent = mk.label;
       }
     });
